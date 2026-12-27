@@ -13,5 +13,5 @@ jobs:
   verify:
     uses: OpenBankingSystem/obs-infrastructure/.github/workflows/service.yml@main
     with:
-      siblings: "obs-tls obs-audit-service obs-messaging-contract obs-messaging obs-backoffice-auth obs-corporate-service obs-account-service obs-auth-service obs-user-profile-service obs-corporate-access-service obs-payment-service obs-anti-fraud-service obs-onboarding-service obs-report-service obs-compliance-service obs-template-service"
+      siblings: "obs-tls obs-audit-service obs-messaging-contract obs-messaging obs-backoffice-auth obs-corporate-service obs-account-service obs-auth-service obs-user-profile-service obs-corporate-access-service obs-payment-service obs-anti-fraud-service obs-onboarding-service obs-report-service obs-compliance-service obs-template-service obs-acquiring-service"
       image: true
