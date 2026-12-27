@@ -1,0 +1,45 @@
+// Legacy contract retained for wire reference only. This service no longer issues or validates staff login tokens.
+// Active authentication contract: obs/backoffice/auth/v1/auth_access.proto, served by obs-backoffice-auth.
+syntax = "proto3";
+
+package obs.backoffice.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option java_package = "ua.obs.backoffice.api.v1";
+option java_multiple_files = true;
+option java_outer_classname = "BackofficeProtocol";
+
+// Internal API. Workload identity and RPC authorization are mandatory.
+// Resource services validate a staff access token and obtain staff_id/scopes from opaque claims.
+// Never expose this API to browsers.
+service StaffAccessContextService {
+  rpc ResolveStaffAccessContext(ResolveStaffAccessContextRequest) returns (ResolveStaffAccessContextResponse);
+}
+
+message ResolveStaffAccessContextRequest {
+  string access_token = 1;
+  // Caller supplies its configured audience, not an audience from user input.
+  string expected_audience = 2;
+}
+
+message ResolveStaffAccessContextResponse {
+  // False for an invalid, expired, wrong-audience, or revoked-session token.
+  // Callers must never interpret an RPC failure as valid=true.
+  bool valid = 1;
+  string staff_id = 2;
+  repeated string scopes = 3;
+  google.protobuf.Timestamp expires_at = 4;
+  google.protobuf.Timestamp evaluated_at = 5;
+  StaffAccessDenialReason denial_reason = 6;
+}
+
+enum StaffAccessDenialReason {
+  STAFF_ACCESS_DENIAL_REASON_UNSPECIFIED = 0;
+  STAFF_ACCESS_DENIAL_REASON_NONE = 1;
+  STAFF_ACCESS_DENIAL_REASON_INVALID_TOKEN = 2;
+  STAFF_ACCESS_DENIAL_REASON_EXPIRED = 3;
+  STAFF_ACCESS_DENIAL_REASON_AUDIENCE_MISMATCH = 4;
+  STAFF_ACCESS_DENIAL_REASON_SESSION_REVOKED = 5;
+  STAFF_ACCESS_DENIAL_REASON_STAFF_INACTIVE = 6;
+}

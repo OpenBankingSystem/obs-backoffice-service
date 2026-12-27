@@ -1,0 +1,214 @@
+syntax = "proto3";
+
+package obs.antifraud.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option java_package = "ua.obs.antifraud.api.v1";
+option java_multiple_files = true;
+option java_outer_classname = "RiskControlProtocol";
+
+// Operator risk controls. Only separately allowlisted mTLS operator workloads (FRAUD_OPERATORS) may call
+// these methods. The workload must authenticate and authorize the employee before asserting employee_id;
+// the field is attribution, never a replacement for mTLS. Authentication callers cannot use this service.
+service RiskControlService {
+  // Idempotent per calling workload and key: an identical retry returns the block in its current state.
+  rpc PlaceBlock(PlaceBlockRequest) returns (RiskBlock);
+  // Idempotent: lifting a lifted or expired block returns it unchanged.
+  rpc LiftBlock(LiftBlockRequest) returns (RiskBlock);
+  rpc ListBlocks(ListBlocksRequest) returns (ListBlocksResponse);
+  // Held payments, most urgent deadline first. Analysts see every rule that fired.
+  rpc ListPaymentReviews(ListPaymentReviewsRequest) returns (ListPaymentReviewsResponse);
+  // Releases or rejects a pending hold. Repeating the identical resolution returns it; anything else on a
+  // closed review fails with FAILED_PRECONDITION. CONFIRMED_FRAUD also watchlists the beneficiary account.
+  rpc ResolvePaymentReview(ResolvePaymentReviewRequest) returns (PaymentReview);
+  // Records an analyst's conclusion about an authentication decision, for tuning and audit.
+  rpc LabelAuthenticationDecision(LabelAuthenticationDecisionRequest) returns (LabelAuthenticationDecisionResponse);
+}
+
+message PlaceBlockRequest {
+  string idempotency_key = 1;
+  string employee_id = 2;
+  oneof subject {
+    // Canonical UUIDv7 customer identifier, as used by authentication.
+    string user_id = 3;
+    // Canonical CIDR, at most IPv4 /16 or IPv6 /32 wide. Broader networks need reviewed deployment configuration.
+    string network = 4;
+    // Watchlist entry. Check digits are verified; only a keyed fingerprint and a masked hint are stored.
+    CounterpartyIdentifier counterparty = 8;
+  }
+  BlockEffect effect = 5;
+  // Required: later than now and at most 90 days ahead. Blocks never last forever.
+  google.protobuf.Timestamp expires_at = 6;
+  // Incident or case identifier, e.g. FRAUD-2026-0142: letters, digits and . _ : / # - only, no free text.
+  string case_reference = 7;
+}
+
+message LiftBlockRequest {
+  string block_id = 1;
+  string employee_id = 2;
+  string case_reference = 3;
+}
+
+message ListBlocksRequest {
+  string employee_id = 1;
+  oneof filter {
+    string user_id = 2;
+    // Returns network blocks covering this literal address.
+    string client_ip = 3;
+    CounterpartyIdentifier counterparty = 7;
+  }
+  // Active blocks only unless set.
+  bool include_inactive = 4;
+  // Defaults to 50; explicit size must be 1..100.
+  int32 page_size = 5;
+  // Opaque; from a previous response.
+  string page_token = 6;
+}
+
+message ListBlocksResponse {
+  // Newest first.
+  repeated RiskBlock blocks = 1;
+  // Empty on the last page.
+  string next_page_token = 2;
+}
+
+message RiskBlock {
+  string block_id = 1;
+  oneof subject {
+    string user_id = 2;
+    string network = 3;
+    CounterpartyHint counterparty = 13;
+  }
+  BlockEffect effect = 4;
+  // Evaluated at response time.
+  BlockStatus status = 5;
+  string case_reference = 6;
+  // Empty for automatic blocks, which carry placed_by_policy instead.
+  string placed_by_employee_id = 7;
+  google.protobuf.Timestamp placed_at = 8;
+  google.protobuf.Timestamp expires_at = 9;
+  // Present only once lifted.
+  string lifted_by_employee_id = 10;
+  google.protobuf.Timestamp lifted_at = 11;
+  string lift_case_reference = 12;
+  // Set for blocks the service placed itself: SECOND_FACTOR_FAILURES, CONFIRMED_FRAUD or WATCHLISTED_CONTACT.
+  string placed_by_policy = 14;
+}
+
+message CounterpartyIdentifier {
+  CounterpartyKind kind = 1;
+  // ACCOUNT: IBAN or account number. TAX_ID: EDRPOU, ID-card number or RNOKPP. PHONE: E.164 or Ukrainian
+  // national format. CARD: full card number.
+  string value = 2;
+}
+
+// Never the identifier itself: e.g. UA…4567, …129, +380…4567, …1111.
+message CounterpartyHint {
+  CounterpartyKind kind = 1;
+  string hint = 2;
+}
+
+enum CounterpartyKind {
+  COUNTERPARTY_KIND_UNSPECIFIED = 0;
+  COUNTERPARTY_KIND_ACCOUNT = 1;
+  COUNTERPARTY_KIND_TAX_ID = 2;
+  COUNTERPARTY_KIND_PHONE = 3;
+  COUNTERPARTY_KIND_CARD = 4;
+}
+
+message ListPaymentReviewsRequest {
+  string employee_id = 1;
+  // Pending only unless set.
+  bool include_closed = 2;
+  // Defaults to 50; explicit size must be 1..100.
+  int32 page_size = 3;
+  string page_token = 4;
+}
+
+message ListPaymentReviewsResponse {
+  repeated PaymentReview reviews = 1;
+  string next_page_token = 2;
+}
+
+message PaymentReview {
+  string assessment_id = 1;
+  string client_id = 2;
+  string user_id = 3;
+  string payment_id = 4;
+  int64 payment_revision = 5;
+  int64 amount_minor = 6;
+  string currency = 7;
+  string payment_type = 8;
+  CounterpartyHint beneficiary_account = 9;
+  CounterpartyHint beneficiary_tax_id = 10;
+  // No earlier released or allowed payment of this client went to this account.
+  bool new_beneficiary = 11;
+  // Every enforced rule that fired, as CODE:OUTCOME, e.g. NEW_BENEFICIARY_AFTER_SECURITY_CHANGE:HOLD.
+  repeated string signals = 12;
+  google.protobuf.Timestamp assessed_at = 13;
+  google.protobuf.Timestamp review_deadline = 14;
+  // Evaluated at response time.
+  ReviewStatus status = 15;
+  // Present once resolved.
+  ReviewOutcome outcome = 16;
+  AssessmentLabel label = 17;
+  string resolved_by_employee_id = 18;
+  google.protobuf.Timestamp resolved_at = 19;
+  string case_reference = 20;
+}
+
+enum ReviewStatus {
+  REVIEW_STATUS_UNSPECIFIED = 0;
+  REVIEW_STATUS_PENDING = 1;
+  REVIEW_STATUS_RELEASED = 2;
+  REVIEW_STATUS_REJECTED = 3;
+  // Nobody resolved it before the deadline: the payment is rejected.
+  REVIEW_STATUS_EXPIRED = 4;
+}
+
+enum ReviewOutcome {
+  REVIEW_OUTCOME_UNSPECIFIED = 0;
+  REVIEW_OUTCOME_RELEASE = 1;
+  REVIEW_OUTCOME_REJECT = 2;
+}
+
+enum AssessmentLabel {
+  ASSESSMENT_LABEL_UNSPECIFIED = 0;
+  ASSESSMENT_LABEL_LEGITIMATE = 1;
+  ASSESSMENT_LABEL_SUSPECTED_FRAUD = 2;
+  ASSESSMENT_LABEL_CONFIRMED_FRAUD = 3;
+}
+
+message ResolvePaymentReviewRequest {
+  string assessment_id = 1;
+  string employee_id = 2;
+  // RELEASE requires label LEGITIMATE.
+  ReviewOutcome outcome = 3;
+  AssessmentLabel label = 4;
+  string case_reference = 5;
+}
+
+message LabelAuthenticationDecisionRequest {
+  string decision_id = 1;
+  string employee_id = 2;
+  AssessmentLabel label = 3;
+  string case_reference = 4;
+}
+
+message LabelAuthenticationDecisionResponse {}
+
+enum BlockEffect {
+  BLOCK_EFFECT_UNSPECIFIED = 0;
+  // Matching logins require the step-up assurance policy; matching payments are held for review.
+  BLOCK_EFFECT_STEP_UP = 1;
+  // Matching logins and payments are denied.
+  BLOCK_EFFECT_DENY = 2;
+}
+
+enum BlockStatus {
+  BLOCK_STATUS_UNSPECIFIED = 0;
+  BLOCK_STATUS_ACTIVE = 1;
+  BLOCK_STATUS_EXPIRED = 2;
+  BLOCK_STATUS_LIFTED = 3;
+}

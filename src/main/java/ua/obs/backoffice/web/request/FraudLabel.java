@@ -1,0 +1,3 @@
+package ua.obs.backoffice.web.request;
+
+public enum FraudLabel { ASSESSMENT_LABEL_LEGITIMATE, ASSESSMENT_LABEL_SUSPECTED_FRAUD, ASSESSMENT_LABEL_CONFIRMED_FRAUD }

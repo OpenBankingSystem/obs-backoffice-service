@@ -1,0 +1,112 @@
+syntax = "proto3";
+package obs.template.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option java_package = "ua.obs.template.api.v1";
+option java_multiple_files = true;
+option java_outer_classname = "TemplateProtocol";
+
+// Published texts of the bank with values filled in. Only allowlisted service workloads.
+service TemplateRenderService {
+  rpc Render(RenderRequest) returns (RenderedTemplate);
+}
+
+// Texts of the bank. Only the Backoffice workload, after it authenticated the employee and checked the right.
+service TemplateAdminService {
+  rpc ListTemplates(ListTemplatesRequest) returns (ListTemplatesResponse);
+  rpc GetTemplate(GetTemplateRequest) returns (Template);
+  // Creates (expected_revision 0) or changes the working copy. Published versions never change.
+  rpc SaveTemplate(SaveTemplateRequest) returns (Template);
+  // Renders the working copy without publishing it.
+  rpc PreviewTemplate(PreviewTemplateRequest) returns (RenderedTemplate);
+  // Publishes the working copy as the next version. The publisher must not be its last author.
+  rpc PublishTemplate(PublishTemplateRequest) returns (Template);
+}
+
+enum Category {
+  CATEGORY_UNSPECIFIED = 0;
+  // Push, e-mail, SMS or in-app message.
+  CATEGORY_MESSAGE = 1;
+  CATEGORY_DOCUMENT = 2;
+  CATEGORY_APPLICATION = 3;
+}
+enum Format {
+  FORMAT_UNSPECIFIED = 0;
+  FORMAT_TEXT = 1;
+  // Values are escaped; scripts and event handlers are refused in the text itself.
+  FORMAT_HTML = 2;
+}
+enum VariableType {
+  VARIABLE_TYPE_UNSPECIFIED = 0;
+  VARIABLE_TYPE_TEXT = 1;
+  // Keeps line breaks.
+  VARIABLE_TYPE_MULTILINE = 2;
+  VARIABLE_TYPE_NUMBER = 3;
+  // Decimal such as 1234.56; shown with separators of the language.
+  VARIABLE_TYPE_AMOUNT = 4;
+  // YYYY-MM-DD; shown as 26.12.2026 or 26 Dec 2026.
+  VARIABLE_TYPE_DATE = 5;
+}
+message Variable {
+  // [a-z][a-zA-Z0-9]{0,63}, written in the text as {{name}}.
+  string name = 1;
+  string label = 2;
+  VariableType type = 3;
+  bool required = 4;
+  optional string default_value = 5;
+}
+
+message RenderRequest {
+  string code = 1;
+  // uk or en.
+  string language = 2;
+  map<string, string> values = 3;
+  // Omit for the current version. Set it to reproduce an earlier document.
+  optional int64 version = 4;
+}
+message RenderedTemplate {
+  string code = 1;
+  string language = 2;
+  // 0 for a preview.
+  int64 version = 3;
+  Category category = 4;
+  Format format = 5;
+  string subject = 6;
+  string body = 7;
+}
+
+message TemplateContent {
+  Category category = 1;
+  Format format = 2;
+  string title = 3;
+  // Subject of a message or heading of a document; may contain variables.
+  string subject = 4;
+  string body = 5;
+  repeated Variable variables = 6;
+}
+message Template {
+  // UPPER_SNAKE_CASE.
+  string code = 1;
+  string language = 2;
+  TemplateContent content = 3;
+  int64 revision = 4;
+  string author = 5;
+  google.protobuf.Timestamp updated_at = 6;
+  // 0 while never published.
+  int64 published_version = 7;
+  // The working copy differs from the published version.
+  bool unpublished_changes = 8;
+}
+message ListTemplatesRequest { string employee_id = 1; Category category = 2; }
+message ListTemplatesResponse { repeated Template templates = 1; }
+message GetTemplateRequest { string employee_id = 1; string code = 2; string language = 3; }
+message SaveTemplateRequest {
+  string employee_id = 1;
+  string code = 2;
+  string language = 3;
+  int64 expected_revision = 4;
+  TemplateContent content = 5;
+}
+message PreviewTemplateRequest { string employee_id = 1; string code = 2; string language = 3; map<string, string> values = 4; }
+message PublishTemplateRequest { string employee_id = 1; string code = 2; string language = 3; int64 expected_revision = 4; }

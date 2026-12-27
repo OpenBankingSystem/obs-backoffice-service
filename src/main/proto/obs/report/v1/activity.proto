@@ -1,0 +1,66 @@
+syntax = "proto3";
+package obs.report.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option java_package = "ua.obs.report.api.v1";
+option java_multiple_files = true;
+option java_outer_classname = "ActivityProtocol";
+
+// Only the allowlisted Backoffice workload may call this service, after
+// authenticating the employee and checking access to the requested scope.
+service ActivityReportService {
+  rpc GetActivityReport(ActivityReportRequest) returns (ActivityReport);
+  rpc ExportActivityCsv(ActivityReportRequest) returns (ActivityCsv);
+}
+
+message ActivityReportRequest {
+  // Must match the x-backoffice-employee-id metadata from Backoffice.
+  string employee_id = 1;
+  // At least one UUID is required. Both together select one user in a company.
+  optional string client_id = 2;
+  optional string user_id = 3;
+  // Inclusive calendar dates YYYY-MM-DD in Europe/Kyiv. Maximum 366 days.
+  string from = 4;
+  string to = 5;
+  // Pagination applies to rows only. Omit both fields for CSV.
+  optional int32 size = 6;
+  optional string page_token = 7;
+}
+
+message ActivityReport {
+  optional string client_id = 1;
+  optional string user_id = 2;
+  string from = 3;
+  string to = 4;
+  int64 events = 5;
+  int64 active_users = 6;
+  int64 logins = 7; // Successful USER_LOGIN events, without company attribution.
+  int64 profile_accesses = 8; // Successful PROFILE_ACCESS_ISSUED events.
+  optional google.protobuf.Timestamp first_occurred_at = 9;
+  optional google.protobuf.Timestamp last_occurred_at = 10;
+  repeated ActivityCount counts = 11;
+  repeated ActivityRow rows = 12;
+  optional string next_page_token = 13;
+}
+
+message ActivityCount {
+  string action = 1;
+  string outcome = 2;
+  int64 events = 3;
+}
+
+message ActivityRow {
+  google.protobuf.Timestamp occurred_at = 1;
+  string user_id = 2;
+  optional string client_id = 3;
+  string action = 4;
+  string outcome = 5;
+  string channel = 6;
+  optional string ip_address = 7;
+  optional string device_id = 8;
+}
+
+message ActivityCsv {
+  bytes content = 1; // UTF-8 with BOM, semicolon delimiter, CRLF.
+}

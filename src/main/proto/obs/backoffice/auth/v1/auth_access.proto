@@ -1,0 +1,48 @@
+syntax = "proto3";
+
+package obs.backoffice.auth.v1;
+option java_package = "ua.obs.backoffice.auth.api.v1";
+option java_multiple_files = true;
+
+import "google/protobuf/timestamp.proto";
+
+// Internal workload API. All callers must present an explicitly allowed mTLS
+// SPIFFE identity. Client IP is the caller's verified HTTP client IP.
+service AuthAccessService {
+  rpc ResolveAccessContext(ResolveAccessContextRequest) returns (ResolveAccessContextResponse);
+  rpc ReadEmployee(ReadEmployeeRequest) returns (ReadEmployeeResponse);
+}
+
+message ResolveAccessContextRequest {
+  string access_token = 1;
+  string expected_audience = 2;
+  string client_ip = 3;
+}
+
+message ResolveAccessContextResponse {
+  bool valid = 1;
+  string employee_id = 2;
+  string email = 3;
+  string display_name = 4;
+  repeated string roles = 5;
+  google.protobuf.Timestamp mfa_verified_at = 6;
+  google.protobuf.Timestamp expires_at = 7;
+  string session_id = 8;
+  string denial = 9;
+}
+
+message ReadEmployeeRequest {
+  string employee_id = 1;
+  string access_token = 2;
+  string expected_audience = 3;
+  string client_ip = 4;
+}
+
+message ReadEmployeeResponse {
+  bool found = 1;
+  string employee_id = 2;
+  string email = 3;
+  string display_name = 4;
+  repeated string roles = 5;
+  bool active = 6;
+}

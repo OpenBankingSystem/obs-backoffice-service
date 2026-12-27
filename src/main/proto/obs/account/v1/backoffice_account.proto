@@ -1,0 +1,31 @@
+syntax = "proto3";
+package obs.account.v1;
+import "obs/account/v1/account.proto";
+option java_package = "ua.obs.account.api.v1";
+option java_multiple_files = true;
+option java_outer_classname = "BackofficeAccountProtocol";
+
+// Bank employee operations. Only separately allowlisted backoffice mTLS workloads
+// may invoke these RPCs. The workload enforces the live employee session and grants.
+// No corporate customer token or fabricated customer profile is accepted.
+service BackofficeAccountService {
+  rpc ListAccounts(BankListAccountsRequest) returns (AccountPage);
+  rpc ReadClientPolicy(BankReadClientPolicyRequest) returns (ClientAccountPolicy);
+  rpc ReadUserPolicy(BankReadUserPolicyRequest) returns (UserAccountPolicy);
+  rpc ReplacePolicy(BankReplacePolicyRequest) returns (ClientAccountPolicy);
+}
+message BankListAccountsRequest {
+  string client_id = 1;
+  int32 page_size = 2; // 0 = 50; maximum 100.
+  string page_token = 3; // Authenticated cursor bound to caller/client/page size.
+}
+message BankReadClientPolicyRequest { string client_id = 1; }
+message BankReadUserPolicyRequest { string client_id = 1; string user_id = 2; }
+message BankReplacePolicyRequest {
+  string client_id = 1;
+  int64 expected_revision = 2;
+  string idempotency_key = 3;
+  PolicyDefinition definition = 4;
+  // Employee identity resolved by Backoffice Auth, never taken from the HTTP body.
+  string employee_id = 5;
+}

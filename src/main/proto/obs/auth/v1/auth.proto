@@ -1,0 +1,134 @@
+syntax = "proto3";
+
+package obs.auth.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option java_package = "ua.obs.auth.api.v1";
+option java_multiple_files = true;
+option java_outer_classname = "AuthProtocol";
+
+// Internal API. Workload identity and RPC authorization are mandatory.
+// End-user login, refresh and profile switching belong to the external API.
+service CustomerIdentityService {
+  // Restricted to the trusted customer provisioning workflow.
+  rpc ProvisionCustomerIdentity(ProvisionCustomerIdentityRequest) returns (ProvisionCustomerIdentityResponse);
+  rpc GetIdentityStatus(GetIdentityStatusRequest) returns (GetIdentityStatusResponse);
+  // Also checks identity status and security version, not only session status.
+  rpc CheckSession(CheckSessionRequest) returns (CheckSessionResponse);
+  // Bank-approved onboarding only. Secret is delivered by the caller's trusted
+  // notification workflow, never logged or placed in an untrusted redirect URL.
+  rpc IssueActivationGrant(IssueActivationGrantRequest) returns (IssueActivationGrantResponse);
+}
+
+message IssueActivationGrantRequest {
+  string idempotency_key = 1;
+  string user_id = 2;
+  // Bank assigns a unique LOGIN identifier; user only sets the password.
+  string login_identifier = 3;
+}
+
+message IssueActivationGrantResponse {
+  string activation_secret = 1;
+  google.protobuf.Timestamp expires_at = 2;
+}
+
+// Resource services validate a token and obtain internal IDs from opaque claims.
+// Never expose this API to browsers. JWT payload/secret must not be logged.
+service AccessContextService {
+  rpc ResolveAccessContext(ResolveAccessContextRequest) returns (ResolveAccessContextResponse);
+}
+
+message ResolveAccessContextRequest {
+  string access_token = 1;
+  // Caller supplies its configured audience, not an audience from user input.
+  string expected_audience = 2;
+}
+
+message ResolveAccessContextResponse {
+  string user_id = 1;
+  string session_id = 2;
+  // Empty for a base token. Both are present for corporate context.
+  string profile_id = 3;
+  string legal_entity_id = 4;
+  google.protobuf.Timestamp evaluated_at = 5;
+  string assurance_policy = 6;
+}
+
+message ProvisionCustomerIdentityRequest {
+  // Unique per authenticated caller. Same key + different payload is rejected.
+  string idempotency_key = 1;
+  // Opaque reference from the source system; not a tax number or password.
+  string source_subject_id = 2;
+  string source_system = 3;
+}
+
+message ProvisionCustomerIdentityResponse {
+  string user_id = 1;
+  IdentityStatus status = 2;
+}
+
+message GetIdentityStatusRequest {
+  string user_id = 1;
+}
+
+message GetIdentityStatusResponse {
+  string user_id = 1;
+  IdentityStatus status = 2;
+}
+
+message CheckSessionRequest {
+  string user_id = 1;
+  string session_id = 2;
+}
+
+message CheckSessionResponse {
+  // False for missing, expired, revoked, blocked, or mismatched sessions.
+  // Callers must never interpret an RPC failure as active=true.
+  bool active = 1;
+  SessionDenialReason denial_reason = 2;
+  // Populated only for an active session; effective idle/absolute expiry.
+  google.protobuf.Timestamp expires_at = 3;
+  google.protobuf.Timestamp authenticated_at = 4;
+  // Absent if no MFA was performed.
+  google.protobuf.Timestamp mfa_verified_at = 5;
+}
+
+enum IdentityStatus {
+  IDENTITY_STATUS_UNSPECIFIED = 0;
+  IDENTITY_STATUS_PENDING_ACTIVATION = 1;
+  IDENTITY_STATUS_ACTIVE = 2;
+  IDENTITY_STATUS_BLOCKED = 3;
+  IDENTITY_STATUS_CLOSED = 4;
+}
+
+enum SessionDenialReason {
+  SESSION_DENIAL_REASON_UNSPECIFIED = 0;
+  SESSION_DENIAL_REASON_NONE = 1;
+  SESSION_DENIAL_REASON_INVALID_SESSION = 2;
+  SESSION_DENIAL_REASON_EXPIRED = 3;
+  SESSION_DENIAL_REASON_REVOKED = 4;
+  SESSION_DENIAL_REASON_IDENTITY_INACTIVE = 5;
+}
+
+// Bank employee operations, authorized by a separate trusted administration workload.
+service CustomerIdentityAdministrationService {
+  rpc GetIdentity(GetIdentityRequest) returns (CustomerIdentity);
+  rpc SetIdentityStatus(SetIdentityStatusRequest) returns (CustomerIdentity);
+}
+message GetIdentityRequest { string user_id = 1; }
+message CustomerIdentity {
+  string user_id = 1;
+  IdentityStatus status = 2;
+  int64 security_version = 3;
+  google.protobuf.Timestamp updated_at = 4;
+}
+message SetIdentityStatusRequest {
+  string idempotency_key = 1;
+  string user_id = 2;
+  int64 expected_security_version = 3;
+  // Only ACTIVE <-> BLOCKED. This cannot activate an onboarding identity or reopen CLOSED.
+  IdentityStatus status = 4;
+  // Employee identity verified and supplied by the trusted bank workload, never customer userId.
+  string actor_employee_id = 5;
+}

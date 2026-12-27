@@ -1,0 +1,124 @@
+spring:
+  kafka:
+    bootstrap-servers: ${OBS_AUDIT_KAFKA_BOOTSTRAP_SERVERS:kafka:9092}
+    properties:
+      ssl.protocol: TLSv1.3
+      ssl.enabled.protocols: TLSv1.3
+  application:
+    name: obs-backoffice-service
+  threads:
+    virtual:
+      enabled: true
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+  datasource:
+    url: ${BACKOFFICE_DB_URL}
+    username: ${BACKOFFICE_DB_USERNAME}
+    password: ${BACKOFFICE_DB_PASSWORD}
+    hikari:
+      maximum-pool-size: 10
+      connection-timeout: 3000
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    schemas: backoffice
+    default-schema: backoffice
+  grpc:
+    client:
+      # Applies to every upstream channel: they are created by endpoint, not by channel name.
+      # Load balancing, retries and message limits are set in GrpcChannelPolicy.
+      default-channel:
+        # Shorter than common NAT/load-balancer idle timeouts, so a silently dropped
+        # connection is never reused; the next call reconnects.
+        idle-timeout: 2m
+        # Detects a dead peer during a call. Upstream gRPC servers reject pings more frequent
+        # than 5m or pings without calls by default.
+        enable-keep-alive: true
+        keep-alive-time: 5m
+        keep-alive-timeout: 20s
+        keep-alive-without-calls: false
+server:
+  forward-headers-strategy: none
+  port: ${BACKOFFICE_HTTP_PORT:8080}
+  shutdown: graceful
+  error:
+    include-message: never
+    include-stacktrace: never
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db
+  tracing:
+    sampling:
+      probability: ${BACKOFFICE_TRACE_SAMPLE_RATE:0.1}
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${BACKOFFICE_OTLP_ENDPOINT:http://localhost:4318}/v1/traces
+  otlp:
+    metrics:
+      export:
+        url: ${BACKOFFICE_OTLP_ENDPOINT:http://localhost:4318}/v1/metrics
+backoffice:
+  activity-scopes: ${BACKOFFICE_ACTIVITY_SCOPES:}
+  services:
+    certificate: ${BACKOFFICE_SERVICE_TLS_CERTIFICATE:}
+    private-key: ${BACKOFFICE_SERVICE_TLS_PRIVATE_KEY:}
+    ca: ${BACKOFFICE_SERVICE_TLS_CA:}
+    timeout: 1500ms
+    endpoints:
+      corporate: ${BACKOFFICE_CORPORATE_ENDPOINT:}
+      account: ${BACKOFFICE_ACCOUNT_ENDPOINT:}
+      identity: ${BACKOFFICE_IDENTITY_ENDPOINT:}
+      profiles: ${BACKOFFICE_PROFILES_ENDPOINT:}
+      access: ${BACKOFFICE_ACCESS_ENDPOINT:}
+      payment: ${BACKOFFICE_PAYMENT_ENDPOINT:}
+      fraud: ${BACKOFFICE_FRAUD_ENDPOINT:}
+      audit: ${BACKOFFICE_AUDIT_ENDPOINT:}
+      report: ${BACKOFFICE_REPORT_ENDPOINT:}
+      compliance: ${BACKOFFICE_COMPLIANCE_ENDPOINT:}
+      template: ${BACKOFFICE_TEMPLATE_ENDPOINT:}
+      acquiring: ${BACKOFFICE_ACQUIRING_ENDPOINT:}
+      onboarding: ${BACKOFFICE_ONBOARDING_ENDPOINT:}
+  http-services:
+    timeout: 1500ms
+    endpoints:
+      cards: ${BACKOFFICE_CARDS_URL:}
+      payroll: ${BACKOFFICE_PAYROLL_URL:}
+  auth:
+    endpoint: ${BACKOFFICE_AUTH_ENDPOINT:}
+    certificate: ${BACKOFFICE_AUTH_CLIENT_CERTIFICATE:}
+    private-key: ${BACKOFFICE_AUTH_CLIENT_PRIVATE_KEY:}
+    ca: ${BACKOFFICE_AUTH_CA:}
+    audience: obs-backoffice-api
+    timeout: 1500ms
+  network:
+    allowed-cidrs: ${BACKOFFICE_ALLOWED_CIDRS:}
+    trusted-proxy-cidrs: ${BACKOFFICE_TRUSTED_PROXY_CIDRS:}
+  ui:
+    origins: ${BACKOFFICE_UI_ORIGINS:}
+
+obs:
+  audit:
+    schema: backoffice
+    relay-enabled: ${OBS_AUDIT_RELAY_ENABLED:true}
+    poll-interval-ms: ${OBS_AUDIT_POLL_INTERVAL_MS:1000}
+    batch-size: ${OBS_AUDIT_BATCH_SIZE:100}
+    publish-timeout-ms: ${OBS_AUDIT_PUBLISH_TIMEOUT_MS:10000}
