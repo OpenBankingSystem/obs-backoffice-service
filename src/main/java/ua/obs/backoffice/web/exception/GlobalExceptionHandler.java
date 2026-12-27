@@ -31,6 +31,17 @@ public class GlobalExceptionHandler {
         return ResponseEntity.badRequest().body(ApiError.of("INVALID_REQUEST"));
     }
 
+    @ExceptionHandler({org.springframework.web.multipart.support.MissingServletRequestPartException.class,
+            org.springframework.web.multipart.MultipartException.class})
+    public ResponseEntity<ApiError> handleMalformedUpload() {
+        return ResponseEntity.badRequest().body(ApiError.of("INVALID_REQUEST"));
+    }
+
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    public ResponseEntity<ApiError> handleLargeUpload() {
+        return ResponseEntity.status(413).body(ApiError.of("ATTACHMENT_TOO_LARGE"));
+    }
+
     @ExceptionHandler(org.springframework.web.servlet.resource.NoResourceFoundException.class)
     public ResponseEntity<ApiError> handleMissing() {
         return ResponseEntity.status(404).body(ApiError.of("NOT_FOUND"));

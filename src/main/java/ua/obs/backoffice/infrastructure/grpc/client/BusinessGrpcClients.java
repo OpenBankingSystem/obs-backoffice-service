@@ -16,9 +16,10 @@ import ua.obs.backoffice.infrastructure.config.BusinessServicesProperties;
 @Component
 public class BusinessGrpcClients {
     private static final Metadata.Key<String> ACTOR = Metadata.Key.of("x-backoffice-employee-id", Metadata.ASCII_STRING_MARSHALLER);
-    private static final int MAX_INBOUND_MESSAGE_SIZE = 8 * 1024 * 1024;
+    private static final int MAX_INBOUND_MESSAGE_SIZE = 11 * 1024 * 1024; // A 10 MiB ticket attachment with its fields.
     // Report exports may read multiple pages from the audit warehouse.
     private static final long REPORT_TIMEOUT_MILLIS = 15_000;
+    private static final long FILE_TIMEOUT_MILLIS = 10_000;
     private final Map<String, ManagedChannel> transports = new HashMap<>();
     private final BusinessServicesProperties properties;
 
@@ -34,11 +35,11 @@ public class BusinessGrpcClients {
         var actor = BusinessRequestContext.employeeId().toString();
         var transport = transports.get(service);
         if (transport == null) throw new BackofficeProblem(503, "UPSTREAM_UNAVAILABLE");
-        long timeout = "report".equals(service) ? REPORT_TIMEOUT_MILLIS : properties.timeout().toMillis();
         var lastMethod = new AtomicReference<String>();
         var channel = ClientInterceptors.intercept(transport, new ClientInterceptor() {
             @Override public <Q, A> ClientCall<Q, A> interceptCall(MethodDescriptor<Q, A> method, CallOptions options, Channel next) {
                 lastMethod.set(method.getFullMethodName());
+                long timeout = timeout(service, method.getBareMethodName());
                 return new ForwardingClientCall.SimpleForwardingClientCall<>(next.newCall(method,
                         options.withDeadlineAfter(timeout, TimeUnit.MILLISECONDS))) {
                     @Override public void start(Listener<A> listener, Metadata headers) {
@@ -51,5 +52,10 @@ public class BusinessGrpcClients {
         });
         try { return operation.apply(channel); }
         catch (StatusRuntimeException failure) { throw GrpcFailures.business(service, lastMethod.get(), failure); }
+    }
+
+    private long timeout(String service, String method) {
+        if ("report".equals(service)) return REPORT_TIMEOUT_MILLIS;
+        return "ticket".equals(service) && method.endsWith("Attachment") ? FILE_TIMEOUT_MILLIS : properties.timeout().toMillis();
     }
 }

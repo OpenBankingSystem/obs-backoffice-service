@@ -9,6 +9,10 @@ spring:
   threads:
     virtual:
       enabled: true
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 11MB
   jackson:
     deserialization:
       fail-on-unknown-properties: true
@@ -96,6 +100,7 @@ backoffice:
       compliance: ${BACKOFFICE_COMPLIANCE_ENDPOINT:}
       template: ${BACKOFFICE_TEMPLATE_ENDPOINT:}
       acquiring: ${BACKOFFICE_ACQUIRING_ENDPOINT:}
+      ticket: ${BACKOFFICE_TICKET_ENDPOINT:}
       onboarding: ${BACKOFFICE_ONBOARDING_ENDPOINT:}
   http-services:
     timeout: 1500ms

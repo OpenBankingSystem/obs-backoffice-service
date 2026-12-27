@@ -14,11 +14,11 @@ import ua.obs.backoffice.domain.repository.EmployeePermissionRepository;
 public class BusinessAuthorization {
     private static final Set<String> READS = Set.of("corporate.clients.read", "customers.users.read",
             "corporate.memberships.read", "account.limits.read", "payments.read", "fraud.read",
-            "corporate.roles.read", "cards.read", "payroll.read", "onboarding.read", "compliance.read", "templates.read", "acquiring.read");
+            "corporate.roles.read", "cards.read", "payroll.read", "onboarding.read", "compliance.read", "templates.read", "acquiring.read", "tickets.read");
     private static final Set<String> WRITES = Set.of("corporate.clients.manage", "customers.users.manage",
             "corporate.memberships.manage", "account.limits.manage", "corporate.roles.manage",
-            "cards.manage", "payroll.manage", "onboarding.manage", "templates.manage", "acquiring.manage");
-    private static final Set<String> MANAGER_WRITES = Set.of("corporate.clients.manage", "account.limits.manage");
+            "cards.manage", "payroll.manage", "onboarding.manage", "templates.manage", "acquiring.manage", "tickets.manage", "tickets.reassign");
+    private static final Set<String> MANAGER_WRITES = Set.of("corporate.clients.manage", "account.limits.manage", "tickets.manage");
     private static final Set<String> PRIVILEGED_READERS = Set.of("ADMIN", "SUPER_ADMIN", "SECURITY", "REGULATOR");
     /** Blocking customers, resolving payment holds, deciding on sanctions matches and labelling fraud are security-team decisions, not administration. */
     private static final Set<String> SECURITY_WRITES = Set.of("fraud.manage", "compliance.manage");

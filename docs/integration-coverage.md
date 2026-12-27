@@ -17,6 +17,7 @@ Backoffice є єдиним бізнес-API для автентифікован�
 | Payment | `/payments`, платіж та історія | Поточний owner backoffice контракт дозволяє лише читання |
 | Antifraud | Блокування/watchlist, held reviews | SECURITY: блокування, зняття, review resolution, labels |
 | Report | [Звіти про активність клієнтських користувачів](business-api.md#звіти-про-активність), JSON і CSV | Доступ менеджера обмежений дозволом і переліком компаній чи користувачів |
+| Ticket | `/tickets`, листування та файли | Взяти в роботу, відповіді, нотатки, файли, завершення |
 | Audit | `/audit/events/search`, `/audit/events/aggregate` | Історія є append-only; UI не редагує факти |
 | Onboarding | `/onboarding/{id}`, `/company-migrations/{id}` | Begin, resume, затверджений snapshot міграції |
 | Card Management | Картки й стан команд компанії | Випуск, activation/suspend/resume/close/replace, controls, limits, wallet commands |
@@ -30,7 +31,6 @@ Backoffice є єдиним бізнес-API для автентифікован�
 
 | Сервіс | Наявний інтерфейс | Що потрібно для бізнес-інтеграції |
 | --- | --- | --- |
-| Ticket | Bank REST `/api/bank/v1/tickets`, `/ticket-admin` із JWT UUID subject та scopes `ticket.manager/admin` | Узгодити Bank Auth із непрозорими Backoffice Auth tokens або додати owner mTLS API для працівників; зберегти групові права/призначення |
 | Statement | Клієнтські виписки й операції з Auth/Account контекстом | Окремий bank reader API із company/account scope, employee attribution та аудитом доступу |
 | Esign | Клієнтське підписання; workload document registration/evidence read | Окремий operator API для статусів запитів/ключів; визначити дозволені operator mutations без підміни підписанта |
 | Signature Matrix | Get/Replace для корпоративного користувача | Bank reader/writer контракт, правила зміни підписантів та concurrency/audit |

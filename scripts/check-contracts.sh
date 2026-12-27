@@ -24,4 +24,5 @@ compare_contract obs-report-service src/main/proto obs/report/v1/activity.proto
 compare_contract obs-compliance-service api/src/main/proto obs/compliance/v1/compliance.proto
 compare_contract obs-template-service api/src/main/proto obs/template/v1/template.proto
 compare_contract obs-acquiring-service api/src/main/proto obs/acquiring/v1/acquiring.proto
+compare_contract obs-ticket-service src/main/proto obs/ticket/v1/ticket_backoffice.proto
 printf 'Backoffice protobuf contracts match their owners.\n'

@@ -19,9 +19,10 @@
 | Антифрод: блокування, watchlist, черга утриманих платежів, мітки | `fraud.read` | `fraud.manage` |
 | [Перевірка на санкції](#перевірка-на-санкції) | `compliance.read` | `compliance.manage`, лише `SECURITY` |
 | [Еквайринг](#еквайринг) | `acquiring.read` | `acquiring.manage` |
+| [Звернення](#звернення) | `tickets.read` | `tickets.manage` |
 | [Тексти повідомлень і документів](#тексти-повідомлень-і-документів) | `templates.read` | `templates.manage` |
 
-`ADMIN` та `SUPER_ADMIN` виконують звичайні операції читання та керування. `SECURITY` і `REGULATOR` читають бізнес-дані. `MANAGER` читає за конкретними персональними grants; за окремими grants може змінювати лише компанії та платіжні ліміти. Grants на керування користувачами, корпоративними членствами/ролями, картками, зарплатними проєктами чи onboarding не розширюють повноваження менеджера. Grants перевіряються в БД на кожному запиті; відкликання застосовується до наступного запиту.
+`ADMIN` та `SUPER_ADMIN` виконують звичайні операції читання та керування. `SECURITY` і `REGULATOR` читають бізнес-дані. `MANAGER` читає за конкретними персональними grants; за окремими grants може змінювати лише компанії, платіжні ліміти та вести звернення клієнтів. Grants на керування користувачами, корпоративними членствами/ролями, картками, зарплатними проєктами чи onboarding не розширюють повноваження менеджера. Grants перевіряються в БД на кожному запиті; відкликання застосовується до наступного запиту.
 
 `fraud.read` мають ті самі привілейовані читачі. `fraud.manage` має лише `SECURITY`. Блокування клієнтів, рішення щодо утриманих платежів і мітки шахрайства — рішення служби безпеки, а не адміністрування; `ADMIN` і `SUPER_ADMIN` їх лише переглядають.
 
@@ -277,3 +278,19 @@ HTTPS інтеграції приймають тільки origins із `https:/
 ## Еквайринг
 
 `/api/backoffice/v1/acquiring/merchants`: `GET ?state=SUBMITTED&size=50&pageToken=` — підписані заявки або магазини в іншому стані; `POST /{id}/approve` з `{expectedRevision, rateBasisPoints, fixedFeeMinor, processingMerchantId}` (150 — це 1,5 %); `POST /{id}/reject` з `{expectedRevision, reasonCode}`; `POST /{id}/state` з `{expectedRevision, state, reasonCode}`, де `state` — `ACTIVE`, `SUSPENDED` або `CLOSED`. Рішення приймають ADMIN і SUPER_ADMIN. Адреса — `BACKOFFICE_ACQUIRING_ENDPOINT`; identity бек-офісу додайте до `ACQUIRING_BACKOFFICE`.
+
+## Звернення
+
+`/api/backoffice/v1/tickets` — листування з клієнтами всіх груп підтримки.
+
+| Запит | Дія |
+| --- | --- |
+| `GET ?queue=UNASSIGNED&state=&query=&clientId=&page=0&size=50` | Список і `total`. `queue`: `UNASSIGNED` (нові без виконавця, найдавніші перші), `MINE`, `ALL` |
+| `GET /{id}?page=0&size=100` | Звернення та повідомлення від найдавнішого, разом із нотатками й переліком файлів |
+| `POST /{id}/claim` `{takeOver}` | Взяти в роботу. `takeOver: true` забирає звернення в колеги, лише `ADMIN` і `SUPER_ADMIN` |
+| `POST /{id}/messages` `{content, internalNote}` | Відповідь або нотатка, яку клієнт не бачить. Потрібен `Idempotency-Key` |
+| `POST /{id}/finish` `{outcome, comment}` | `RESOLVED` або `REJECTED`; коментар стає останнім повідомленням клієнту |
+| `POST /{id}/messages/{messageId}/attachments` | `multipart/form-data`, поле `file` до 10 MiB, `Idempotency-Key`. Лише до власного повідомлення |
+| `GET /{id}/attachments/{attachmentId}` | Файл як `application/octet-stream` |
+
+Пише та завершує лише працівник, якому призначене звернення; інакше — `409`. Відповідати можуть `ADMIN`, `SUPER_ADMIN` і `MANAGER` із `tickets.manage`. Аудит містить ID звернення й дію, без тексту та вмісту файлів. Адреса — `BACKOFFICE_TICKET_ENDPOINT`; URI бек-офісу додайте до `TICKET_BACKOFFICE_CALLERS`.
