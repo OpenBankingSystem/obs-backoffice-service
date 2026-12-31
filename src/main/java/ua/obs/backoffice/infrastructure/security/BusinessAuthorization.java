@@ -1,7 +1,10 @@
 package ua.obs.backoffice.infrastructure.security;
 
 import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -23,6 +26,8 @@ public class BusinessAuthorization {
     /** Blocking customers, resolving payment holds, deciding on sanctions matches and labelling fraud are security-team decisions, not administration. */
     private static final Set<String> SECURITY_WRITES = Set.of("fraud.manage", "compliance.manage");
     private static final Set<String> ACTIVITY_READERS = Set.of("SUPER_ADMIN", "SECURITY", "REGULATOR");
+    private static final Map<String, String> REVIEW_QUEUES = new TreeMap<>(Map.of("FRAUD", "fraud.read", "SANCTIONS", "compliance.read",
+            "TICKETS", "tickets.read", "MERCHANTS", "acquiring.read"));
     private static final String ACTIVITY_READ = "reports.activity.read";
     private final Set<ActivityScope> activityScopes;
     private final EmployeePermissionRepository grants;
@@ -70,17 +75,38 @@ public class BusinessAuthorization {
         }
     }
 
+    /** Queues of the bank work report open with the read permission of their own section. */
+    public List<String> reviewQueues(Authentication authentication) {
+        if (authentication == null || !authentication.isAuthenticated()
+                || !(authentication.getPrincipal() instanceof BackofficePrincipal actor)) return List.of();
+        return REVIEW_QUEUES.entrySet().stream().filter(queue -> allowed(actor, queue.getValue())).map(Map.Entry::getKey).toList();
+    }
+
+    public boolean canReadReviews(Authentication authentication) {
+        boolean allowed = !reviewQueues(authentication).isEmpty();
+        if (!allowed && authentication != null && authentication.getPrincipal() instanceof BackofficePrincipal actor)
+            audit.record(actor.employeeId().toString(), null, "BUSINESS_ACCESS", "DENIED", "reports.reviews");
+        return allowed;
+    }
+
     public boolean can(Authentication authentication, String capability) {
         if (authentication == null || !authentication.isAuthenticated()
                 || !(authentication.getPrincipal() instanceof BackofficePrincipal actor)) return false;
+        boolean allowed = allowed(actor, capability);
+        if (!allowed) audit.record(actor.employeeId().toString(), null, "BUSINESS_ACCESS", "DENIED", capability);
+        return allowed;
+    }
+
+    /** The same rule without an audit record, for choosing what to show. */
+    public boolean permits(BackofficePrincipal actor, String capability) { return allowed(actor, capability); }
+
+    private boolean allowed(BackofficePrincipal actor, String capability) {
         boolean read = READS.contains(capability);
         boolean write = WRITES.contains(capability);
-        boolean allowed = (read && actor.roles().stream().anyMatch(PRIVILEGED_READERS::contains))
+        return (read && actor.roles().stream().anyMatch(PRIVILEGED_READERS::contains))
                 || (write && (actor.roles().contains("ADMIN") || actor.roles().contains("SUPER_ADMIN")))
                 || (SECURITY_WRITES.contains(capability) && actor.roles().contains("SECURITY"))
                 || ((read || MANAGER_WRITES.contains(capability)) && actor.roles().contains("MANAGER")
                 && grants.existsByEmployeeIdAndPermissionCode(actor.employeeId(), capability));
-        if (!allowed) audit.record(actor.employeeId().toString(), null, "BUSINESS_ACCESS", "DENIED", capability);
-        return allowed;
     }
 }

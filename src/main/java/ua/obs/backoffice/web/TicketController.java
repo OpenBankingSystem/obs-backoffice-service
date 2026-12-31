@@ -41,7 +41,8 @@ public class TicketController {
             String groupName, String assignedEmployeeId, String assignedEmployeeName, Instant createdAt, Instant updatedAt, boolean awaitingReply,
             Integer satisfactionRating, String customerFeedback, long version) { }
     public record TicketPage(List<TicketView> tickets, long total) { }
-    public record AttachmentView(String id, String fileName, long sizeBytes) { }
+    public enum FileStatus { AVAILABLE, CHECKING, BLOCKED }
+    public record AttachmentView(String id, String fileName, long sizeBytes, FileStatus status) { }
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record MessageView(String id, boolean fromCustomer, String authorId, String authorName, String content, boolean internalNote,
             Instant createdAt, List<AttachmentView> attachments) { }
@@ -110,6 +111,11 @@ public class TicketController {
         return new MessageView(m.getMessageId(), m.getFromCustomer(), m.getAuthorId(), m.hasAuthorName() ? m.getAuthorName() : null, m.getContent(),
                 m.getInternalNote(), time(m.getCreatedAt()), m.getAttachmentsList().stream().map(TicketController::view).toList());
     }
-    private static AttachmentView view(TicketAttachment a) { return new AttachmentView(a.getAttachmentId(), a.getFileName(), a.getSizeBytes()); }
+    private static AttachmentView view(TicketAttachment a) { return new AttachmentView(a.getAttachmentId(), a.getFileName(), a.getSizeBytes(), switch (a.getStatus()) {
+        case ATTACHMENT_STATUS_UNSPECIFIED, ATTACHMENT_STATUS_AVAILABLE -> FileStatus.AVAILABLE;
+        case ATTACHMENT_STATUS_BLOCKED -> FileStatus.BLOCKED;
+        // An unknown state is not a permission to open the file.
+        case ATTACHMENT_STATUS_CHECKING, UNRECOGNIZED -> FileStatus.CHECKING;
+    }); }
     private static Instant time(Timestamp value) { return Instant.ofEpochSecond(value.getSeconds(), value.getNanos()); }
 }

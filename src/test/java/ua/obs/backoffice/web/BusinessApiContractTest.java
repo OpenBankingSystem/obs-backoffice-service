@@ -28,6 +28,8 @@ import ua.obs.access.api.v1.GrantMembershipRequest;
 import ua.obs.access.api.v1.PermissionEffect;
 import ua.obs.account.api.v1.ClientAccountPolicy;
 import ua.obs.account.api.v1.PolicyDefinition;
+import ua.obs.backoffice.application.change.ChangeKind;
+import ua.obs.backoffice.application.change.ChangeRequests;
 import ua.obs.backoffice.application.service.AuditTrail;
 import ua.obs.backoffice.application.service.BusinessAudit;
 import ua.obs.backoffice.domain.repository.EmployeePermissionRepository;
@@ -50,7 +52,7 @@ import ua.obs.userprofile.api.v1.UpdateUserRequest;
 import ua.obs.userprofile.api.v1.UserProfile;
 
 /** The typed DTOs keep the documented canonical protobuf JSON contract and accept only documented fields. */
-@WebMvcTest({CompanyController.class, CompanyAccountController.class, CustomerUserController.class,
+@WebMvcTest({CompanyController.class, CompanySignatureMatrixController.class, CompanyAccountController.class, CustomerUserController.class,
         CompanyMembershipController.class, PaymentBackofficeController.class})
 @Import(PaymentBackofficeControllerTest.MethodSecurity.class)
 class BusinessApiContractTest {
@@ -62,6 +64,8 @@ class BusinessApiContractTest {
     @Autowired MockMvc mvc;
     @MockitoBean CorporateManagement corporate;
     @MockitoBean AccountManagement accounts;
+    @MockitoBean ChangeRequests changes;
+    @MockitoBean ua.obs.backoffice.infrastructure.grpc.gateway.SignatureMatrixGateway matrices;
     @MockitoBean CustomerManagementGateway customers;
     @MockitoBean MembershipManagementGateway memberships;
     @MockitoBean PaymentBackofficeGateway payments;
@@ -142,22 +146,40 @@ class BusinessApiContractTest {
                 .andExpect(jsonPath("$.vacation").doesNotExist());
     }
 
+    @Test void signatureMatrixShowsItsStateAndItsResetIsOnlyRequested() throws Exception {
+        when(matrices.status(COMPANY)).thenReturn(ua.obs.signature.admin.v1.MatrixStatus.newBuilder().setClientId(COMPANY.toString())
+                .setRevision(4).setConfigured(true).setGroups(2).setChangePending(true).build());
+        mvc.perform(get(API + "/companies/{id}/signature-matrix", COMPANY).with(admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.revision").value("4")).andExpect(jsonPath("$.configured").value(true)).andExpect(jsonPath("$.changePending").value(true));
+        String path = API + "/companies/{id}/signature-matrix/reset";
+        mvc.perform(write(post(path, COMPANY), "reset-key", "{\"expectedRevision\":4,\"reason\":\"Директор звільнився\"}")).andExpect(status().isAccepted());
+        verify(changes).submit(eq(ChangeKind.SIGNATURE_MATRIX_RESET), eq(COMPANY.toString()), isNull(), any(), eq("reset-key"));
+        mvc.perform(write(post(path, COMPANY), "no-reason", "{\"expectedRevision\":4,\"reason\":\" \"}")).andExpect(status().isBadRequest());
+        for (var role : java.util.List.of("REGULATOR", "MANAGER")) mvc.perform(post(path, COMPANY).with(authentication(PaymentBackofficeControllerTest.actor(role)))
+                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf()).header("Idempotency-Key", "denied")
+                .contentType("application/json").content("{\"expectedRevision\":4,\"reason\":\"x\"}")).andExpect(status().isForbidden());
+    }
+
     @Test void requestsMapExactlyIntoUpstreamContracts() throws Exception {
-        var definition = ArgumentCaptor.forClass(PolicyDefinition.class);
-        when(accounts.replace(eq(COMPANY), eq(17L), eq("policy-key"), definition.capture())).thenAnswer(call ->
-                ClientAccountPolicy.newBuilder().setClientId(COMPANY.toString()).setRevision(18).setDefinition(call.getArgument(3, PolicyDefinition.class)).build());
+        var submitted = ArgumentCaptor.forClass(Object.class);
         mvc.perform(write(put(API + "/companies/{id}/account-policy", COMPANY), "policy-key", """
                         {"expectedRevision":"17","definition":{
                          "limits":[{"userId":"%s","currencyCode":"UAH","maxAmountMinor":"9223372036854775807","enabled":false}]}}
                         """.formatted(USER)))
-                .andExpect(status().isOk())
+                .andExpect(status().isAccepted());
+        verify(changes).submit(eq(ChangeKind.ACCOUNT_POLICY_REPLACE), eq(COMPANY.toString()), isNull(), submitted.capture(), eq("policy-key"));
+        var replacement = (ua.obs.backoffice.web.request.AccountPolicyReplacementRequest) submitted.getValue();
+        assertThat(replacement.expectedRevision()).isEqualTo(17);
+        var definition = ua.obs.backoffice.web.mapper.AccountMapper.toProto(replacement.definition());
+        when(accounts.policy(COMPANY)).thenReturn(ClientAccountPolicy.newBuilder().setClientId(COMPANY.toString()).setRevision(18).setDefinition(definition).build());
+        mvc.perform(get(API + "/companies/{id}/account-policy", COMPANY).with(admin)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.revision").value("18"))
                 .andExpect(jsonPath("$.definition.limits[0].maxAmountMinor").isString())
                 .andExpect(jsonPath("$.definition.limits[0].maxAmountMinor").value("9223372036854775807"))
                 .andExpect(jsonPath("$.definition.limits[0].enabled").value(false))
                 .andExpect(jsonPath("$.definition.limits[0].accountId").doesNotExist())
                 .andExpect(jsonPath("$.definition.rules").doesNotExist());
-        var limit = definition.getValue().getLimits(0);
+        var limit = definition.getLimits(0);
         assertThat(limit.getMaxAmountMinor()).isEqualTo(Long.MAX_VALUE);
         assertThat(limit.hasEnabled()).isTrue();
         assertThat(limit.hasAccountId()).isFalse();
@@ -174,17 +196,18 @@ class BusinessApiContractTest {
         assertThat(update.getValue().getPersonal().getEmail()).isEqualTo("new@example.test");
         assertThat(update.getValue().getUserId()).isEmpty();
 
-        var grant = ArgumentCaptor.forClass(GrantMembershipRequest.class);
-        when(memberships.grant(eq(COMPANY.toString()), grant.capture(), eq("grant-key"))).thenReturn(AccessMembership.getDefaultInstance());
         mvc.perform(write(post(API + "/companies/{id}/memberships", COMPANY), "grant-key", """
                         {"userId":"%s","policy":{"roles":["VIEWER"],"validFrom":"2026-01-01T02:00:00+02:00",
                          "overrides":[{"featureCode":"PAYMENTS","action":"CREATE","effect":"PERMISSION_EFFECT_DENY"}]}}
                         """.formatted(USER)))
-                .andExpect(status().isOk());
-        assertThat(grant.getValue().getUserId()).isEqualTo(USER);
-        assertThat(grant.getValue().getLegalEntityId()).isEmpty();
-        assertThat(grant.getValue().getPolicy().getValidFrom().getSeconds()).isEqualTo(Instant.parse("2026-01-01T00:00:00Z").getEpochSecond());
-        assertThat(grant.getValue().getPolicy().getOverrides(0).getEffect()).isEqualTo(PermissionEffect.PERMISSION_EFFECT_DENY);
+                .andExpect(status().isAccepted());
+        verify(changes).submit(eq(ChangeKind.MEMBERSHIP_GRANT), eq(COMPANY.toString()), isNull(), submitted.capture(), eq("grant-key"));
+        verify(memberships, never()).grant(anyString(), any(), anyString());
+        var grant = ua.obs.backoffice.web.mapper.MembershipMapper.toProto((ua.obs.backoffice.web.request.MembershipGrantRequest) submitted.getValue());
+        assertThat(grant.getUserId()).isEqualTo(USER);
+        assertThat(grant.getLegalEntityId()).isEmpty();
+        assertThat(grant.getPolicy().getValidFrom().getSeconds()).isEqualTo(Instant.parse("2026-01-01T00:00:00Z").getEpochSecond());
+        assertThat(grant.getPolicy().getOverrides(0).getEffect()).isEqualTo(PermissionEffect.PERMISSION_EFFECT_DENY);
     }
 
     private MockHttpServletRequestBuilder write(MockHttpServletRequestBuilder request, String body) {

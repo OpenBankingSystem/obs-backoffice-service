@@ -1,6 +1,6 @@
 # OBS Backoffice Service
 
-Бізнес-API бекофісу: проєкції профілів працівників, каталог дозволів, персональні дозволи й аудит змін. Java 25, Spring Boot 4.0.8, Spring Data JPA, Spring Security, PostgreSQL 18 і Flyway. Окремий `obs-backoffice-auth` є єдиним джерелом облікових записів, ролей, паролів, MFA та сесій.
+Бізнес-API бекофісу: проєкції профілів працівників, каталог дозволів, персональні дозволи й аудит змін. Java 25, Spring Boot 4.0.11, Spring Data JPA, Spring Security, PostgreSQL 18 і Flyway. Окремий `obs-backoffice-auth` є єдиним джерелом облікових записів, ролей, паролів, MFA та сесій.
 
 Backoffice керує компаніями, клієнтськими користувачами та їх налаштуваннями, корпоративними членствами й ролями, платіжними лімітами, картками, зарплатними проєктами, onboarding і міграціями. Він показує рахунки, платежі та їх історію, антифрод і центральний аудит усіх producers. Дані читаються й змінюються через API власників із mTLS. [Маршрути, права й підключення](docs/business-api.md), [охоплення всіх сервісів та межі інтеграцій](docs/integration-coverage.md).
 
@@ -34,6 +34,8 @@ Backoffice керує компаніями, клієнтськими корис�
 | `DELETE /permissions/{code}` | Лише `SUPER_ADMIN`; призначений дозвіл видалити не можна |
 | `POST /reports/activity` | Звіт за компанією або клієнтським користувачем. [Права, межі доступу та приклад запиту](docs/business-api.md#звіти-про-активність) |
 | `POST /reports/activity.csv` | Завантаження звіту за тими самими умовами, до 5000 подій |
+| `POST /reports/operations`, `POST /reports/operations.csv` | [Проходження операцій](docs/business-api.md#проходження-операцій): етапи, тривалість, причини відмов |
+| `POST /reports/reviews`, `POST /reports/reviews.csv` | [Робота банку](docs/business-api.md#робота-банку): черги рішень за правами працівника |
 | `GET /audit-log` | `SUPER_ADMIN`, `SECURITY`, `REGULATOR`: пошук за employeeId, action, from, to, page, size |
 
 Звичайний `ADMIN` може призначати й відкликати лише неадміністративні дозволи працівнику, набір ролей якого дорівнює `MANAGER`. Namespace `backoffice.*` і сегменти `admin`, `administrator`, `super_admin`, `security`, `auth`, `identity`, `permissions`, `roles` захищені; їх адмініструє лише `SUPER_ADMIN`. Новий дозвіл можна призначити тільки активному працівнику Auth. Каталог має коди формату `corporate.client.read`; audience описує цільове бізнес-API. Персональні дозволи не надають доступу до керування цим сервісом замість перевірки ролей.
@@ -74,7 +76,7 @@ Auth і бізнес-API повинні визначати ту саму кін�
 
 ```bash
 ./scripts/verify.sh
-java -jar target/obs-backoffice-service-0.1.0-SNAPSHOT.jar
+SPRING_PROFILES_ACTIVE=dev java -jar target/obs-backoffice-service-0.1.0-SNAPSHOT.jar
 ```
 
 `verify.sh` спочатку звіряє скопійовані protobuf-контракти з репозиторіями власників, перевіряє сусідній Backoffice Auth, потім цей сервіс, передаючи зібраний Auth jar для інтеграційних перевірок. Для цього скрипта потрібні сусідні репозиторії; сам Backoffice збирається через `mvn verify` із власних proto без залежностей від executable JAR інших сервісів. Docker потрібен тестам із PostgreSQL. Перевірки використовують тестові CA й ізольовані БД; реальні Entra/AD у них не підключаються. Тести gRPC адаптерів перевіряють mTLS, actor, precision сум, body/path, ідемпотентність та безпечні помилки; HTTP перевіряє MFA, ролі й актуальні дозволи.

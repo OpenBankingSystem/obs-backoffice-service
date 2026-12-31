@@ -54,26 +54,35 @@ public class CorporateRoleManagementGateway {
     }
 
     public AccessRole create(String clientId, RegisterRoleRequest body, String key) {
-        String company = CustomerRequestValidation.identifier(clientId);
-        if (body == null) throw invalid();
-        CustomerRequestValidation.pathValue(body.getLegalEntityId(), company);
-        String role = roleName(body.getName());
-        var request = body.toBuilder().setLegalEntityId(company)
-                .setIdempotencyKey(BusinessRequestContext.idempotencyKey(key)).build();
+        var request = request(clientId, body, key);
+        String company = request.getLegalEntityId(), role = request.getName();
         return audit.execute("CORPORATE_ROLE_CREATE", resource(company, role), () -> requireScope(
                 clients.invoke("access", channel -> AccessAdministrationServiceGrpc.newBlockingStub(channel).registerRole(request)), company, role));
     }
 
     public AccessRole replace(String clientId, String name, ReplaceRoleRequest body, String key) {
+        var request = request(clientId, name, body, key);
+        String company = request.getLegalEntityId(), role = request.getName();
+        return audit.execute("CORPORATE_ROLE_REPLACE", resource(company, role), () -> requireScope(
+                clients.invoke("access", channel -> AccessAdministrationServiceGrpc.newBlockingStub(channel).replaceRole(request)), company, role));
+    }
+
+    public static RegisterRoleRequest request(String clientId, RegisterRoleRequest body, String key) {
+        String company = CustomerRequestValidation.identifier(clientId);
+        if (body == null) throw invalid();
+        CustomerRequestValidation.pathValue(body.getLegalEntityId(), company);
+        roleName(body.getName());
+        return body.toBuilder().setLegalEntityId(company).setIdempotencyKey(BusinessRequestContext.idempotencyKey(key)).build();
+    }
+
+    public static ReplaceRoleRequest request(String clientId, String name, ReplaceRoleRequest body, String key) {
         String company = CustomerRequestValidation.identifier(clientId);
         String role = roleName(name);
         if (body == null || body.getExpectedRevision() < 1) throw invalid();
         CustomerRequestValidation.pathValue(body.getLegalEntityId(), company);
         CustomerRequestValidation.pathValue(body.getName(), role);
-        var request = body.toBuilder().setLegalEntityId(company).setName(role)
+        return body.toBuilder().setLegalEntityId(company).setName(role)
                 .setIdempotencyKey(BusinessRequestContext.idempotencyKey(key)).build();
-        return audit.execute("CORPORATE_ROLE_REPLACE", resource(company, role), () -> requireScope(
-                clients.invoke("access", channel -> AccessAdministrationServiceGrpc.newBlockingStub(channel).replaceRole(request)), company, role));
     }
 
     private static String roleName(String value) {

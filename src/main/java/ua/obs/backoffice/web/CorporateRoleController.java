@@ -1,5 +1,8 @@
 package ua.obs.backoffice.web;
 
+import ua.obs.backoffice.web.response.ChangeRequestResponse;
+import ua.obs.backoffice.application.change.ChangeRequests;
+import ua.obs.backoffice.application.change.ChangeKind;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -16,8 +19,12 @@ import ua.obs.backoffice.web.response.CorporateRoleResponse;
 @RequestMapping("/api/backoffice/v1")
 public class CorporateRoleController {
     private final CorporateRoleManagementGateway roles;
+    private final ChangeRequests changes;
 
-    public CorporateRoleController(CorporateRoleManagementGateway roles) { this.roles = roles; }
+    public CorporateRoleController(CorporateRoleManagementGateway roles, ChangeRequests changes) {
+        this.roles = roles;
+        this.changes = changes;
+    }
 
     @GetMapping("/corporate-permissions")
     @PreAuthorize("@businessAuthorization.can(authentication, 'corporate.roles.read')")
@@ -39,17 +46,18 @@ public class CorporateRoleController {
     }
 
     @PostMapping("/companies/{clientId}/roles")
-    @ResponseStatus(HttpStatus.CREATED)
+    @ResponseStatus(HttpStatus.ACCEPTED)
     @PreAuthorize("@businessAuthorization.can(authentication, 'corporate.roles.manage')")
-    public CorporateRoleResponse create(@PathVariable String clientId, @RequestHeader("Idempotency-Key") String key,
+    public ChangeRequestResponse create(@PathVariable String clientId, @RequestHeader("Idempotency-Key") String key,
             @Valid @RequestBody CorporateRoleCreateRequest request) {
-        return CorporateRoleMapper.toResponse(roles.create(clientId, CorporateRoleMapper.toProto(request), key));
+        return changes.submit(ChangeKind.ROLE_CREATE, clientId, request.name(), request, key);
     }
 
     @PutMapping("/companies/{clientId}/roles/{name}")
+    @ResponseStatus(HttpStatus.ACCEPTED)
     @PreAuthorize("@businessAuthorization.can(authentication, 'corporate.roles.manage')")
-    public CorporateRoleResponse replace(@PathVariable String clientId, @PathVariable String name,
+    public ChangeRequestResponse replace(@PathVariable String clientId, @PathVariable String name,
             @RequestHeader("Idempotency-Key") String key, @Valid @RequestBody CorporateRoleReplacementRequest request) {
-        return CorporateRoleMapper.toResponse(roles.replace(clientId, name, CorporateRoleMapper.toProto(request), key));
+        return changes.submit(ChangeKind.ROLE_REPLACE, clientId, name, request, key);
     }
 }

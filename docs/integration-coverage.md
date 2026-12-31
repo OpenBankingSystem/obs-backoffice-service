@@ -17,6 +17,8 @@ Backoffice є єдиним бізнес-API для автентифікован�
 | Payment | `/payments`, платіж та історія | Поточний owner backoffice контракт дозволяє лише читання |
 | Antifraud | Блокування/watchlist, held reviews | SECURITY: блокування, зняття, review resolution, labels |
 | Report | [Звіти про активність клієнтських користувачів](business-api.md#звіти-про-активність), JSON і CSV | Доступ менеджера обмежений дозволом і переліком компаній чи користувачів |
+| Report | [Проходження операцій](business-api.md#проходження-операцій), JSON і CSV | Лише підсумки, право `payments.read` |
+| Report | [Робота банку](business-api.md#робота-банку), JSON і CSV | Черги рішень, кожна за правом свого розділу |
 | Ticket | `/tickets`, листування та файли | Взяти в роботу, відповіді, нотатки, файли, завершення |
 | Audit | `/audit/events/search`, `/audit/events/aggregate` | Історія є append-only; UI не редагує факти |
 | Onboarding | `/onboarding/{id}`, `/company-migrations/{id}` | Begin, resume, затверджений snapshot міграції |
@@ -33,7 +35,6 @@ Backoffice є єдиним бізнес-API для автентифікован�
 | --- | --- | --- |
 | Statement | Клієнтські виписки й операції з Auth/Account контекстом | Окремий bank reader API із company/account scope, employee attribution та аудитом доступу |
 | Esign | Клієнтське підписання; workload document registration/evidence read | Окремий operator API для статусів запитів/ключів; визначити дозволені operator mutations без підміни підписанта |
-| Signature Matrix | Get/Replace для корпоративного користувача | Bank reader/writer контракт, правила зміни підписантів та concurrency/audit |
 | Notification | Producer ingress та персональний inbox | Глобальний delivery query/admin контракт; узгодити Bank Auth для inbox працівника |
 | Rules | Kafka evaluator `RULES_EVALUATE` із pinned immutable policy version | Визначити окремий каталог/approval/versioning для нового policy release; evaluator не є API редагування |
 

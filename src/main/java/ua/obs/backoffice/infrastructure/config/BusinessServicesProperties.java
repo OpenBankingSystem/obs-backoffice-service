@@ -8,7 +8,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties("backoffice.services")
 public record BusinessServicesProperties(String certificate, String privateKey, String ca,
                                          Duration timeout, Map<String, String> endpoints) {
-    public static final Set<String> SERVICES = Set.of("corporate", "account", "identity", "profiles", "access", "payment", "fraud", "audit", "report", "onboarding", "compliance", "template", "acquiring", "ticket");
+    public static final Set<String> SERVICES = Set.of("corporate", "account", "identity", "profiles", "access", "payment", "fraud", "audit", "report", "onboarding", "compliance", "template", "acquiring", "ticket", "notification", "matrix");
 
     public BusinessServicesProperties {
         endpoints = endpoints == null ? Map.of() : Map.copyOf(endpoints);

@@ -24,6 +24,8 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import ua.obs.backoffice.application.change.ChangeKind;
+import ua.obs.backoffice.application.change.ChangeRequests;
 import ua.obs.backoffice.application.service.AuditTrail;
 import ua.obs.backoffice.domain.repository.EmployeePermissionRepository;
 import ua.obs.backoffice.infrastructure.grpc.gateway.OnboardingGateway;
@@ -50,6 +52,7 @@ class OnboardingControllerTest {
             """;
     @Autowired MockMvc mvc;
     @MockitoBean OnboardingGateway gateway;
+    @MockitoBean ChangeRequests changes;
     @MockitoBean AuditTrail trail;
     @MockitoBean EmployeePermissionRepository grants;
     @MockitoBean ua.obs.backoffice.audit.AuditTrail centralAudit;
@@ -60,9 +63,8 @@ class OnboardingControllerTest {
         var batch = CompanyMigration.newBuilder().setMigrationId(MIGRATION).setLegalEntityId(COMPANY).addEmployees(workflow).build();
         when(gateway.read(anyString())).thenReturn(workflow);
         when(gateway.resume(anyString())).thenReturn(workflow);
-        when(gateway.begin(anyString(), any(), anyString())).thenReturn(workflow);
         when(gateway.readMigration(anyString())).thenReturn(batch);
-        when(gateway.beginMigration(any(), anyString())).thenReturn(batch);
+        when(gateway.deliverActivation(anyString(), anyString())).thenReturn("•••4567");
     }
 
     @Test void allPrivilegedReadersSeeProgressWithoutAnyActivationSecrets() throws Exception {
@@ -90,35 +92,41 @@ class OnboardingControllerTest {
         verify(gateway, never()).resume(anyString()); verify(gateway, never()).readMigration(anyString());
     }
 
-    @Test void onlyAdministrativeRolesCanBeginResumeAndReceiveActivationMaterial() throws Exception {
+    @Test void onlyAdministrativeRolesAskResumeAndDeliverAndNobodyReceivesActivationMaterial() throws Exception {
         for (String role : List.of("ADMIN", "SUPER_ADMIN", "SECURITY", "REGULATOR")) {
             int status = Set.of("ADMIN", "SUPER_ADMIN").contains(role) ? 200 : 403;
+            int accepted = status == 200 ? 202 : 403;
             mvc.perform(post("/api/backoffice/v1/companies/{id}/onboarding", COMPANY).with(authentication(actor(role))).with(csrf())
                             .header("Idempotency-Key", "begin-key").contentType(MediaType.APPLICATION_JSON).content(BEGIN))
-                    .andExpect(status().is(status));
+                    .andExpect(status().is(accepted));
+            mvc.perform(post("/api/backoffice/v1/onboarding/{id}/activation-delivery", WORKFLOW).with(authentication(actor(role))).with(csrf())
+                            .header("Idempotency-Key", "send-key")).andExpect(status().is(status));
             mvc.perform(post("/api/backoffice/v1/onboarding/{id}/resume", WORKFLOW).with(authentication(actor(role))).with(csrf()))
                     .andExpect(status().is(status));
             mvc.perform(post("/api/backoffice/v1/company-migrations").with(authentication(actor(role))).with(csrf())
                             .header("Idempotency-Key", "batch-key").contentType(MediaType.APPLICATION_JSON).content(BATCH))
-                    .andExpect(status().is(status));
+                    .andExpect(status().is(accepted));
         }
         mvc.perform(post("/api/backoffice/v1/onboarding/{id}/resume", WORKFLOW).with(authentication(actor("ADMIN"))).with(csrf()))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.activationSecret").value("activation-from-owner"));
-        verify(gateway, times(2)).begin(eq(COMPANY), any(), eq("begin-key"));
-        verify(gateway, times(2)).beginMigration(any(), eq("batch-key"));
+                .andExpect(status().isOk()).andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("activation-from-owner"))));
+        verify(changes, times(2)).submit(eq(ChangeKind.ONBOARDING_BEGIN), eq(COMPANY), isNull(), any(), eq("begin-key"));
+        verify(changes, times(2)).submit(eq(ChangeKind.COMPANY_MIGRATION_BEGIN), eq(COMPANY), isNull(), any(), eq("batch-key"));
+        verify(gateway, never()).begin(anyString(), any(), anyString());
+        verify(gateway, never()).beginMigration(any(), anyString());
     }
 
     @Test void mappedSnapshotPreservesPinnedRulesPersonalDataAndLegacyRoles() throws Exception {
         mvc.perform(post("/api/backoffice/v1/company-migrations").with(authentication(actor("ADMIN"))).with(csrf())
                         .header("Idempotency-Key", "batch-key").contentType(MediaType.APPLICATION_JSON).content(BATCH))
-                .andExpect(status().isOk());
-        var request = org.mockito.ArgumentCaptor.forClass(BeginCompanyMigrationRequest.class);
-        verify(gateway).beginMigration(request.capture(), eq("batch-key"));
-        assertThat(request.getValue().getIdempotencyKey()).isEmpty();
-        assertThat(request.getValue().getRulesVersion()).isEqualTo("pinned-2026-10");
-        assertThat(request.getValue().getEmployees(0).getPersonal().getFirstName()).isEqualTo("Іван");
-        assertThat(request.getValue().getEmployees(0).getLegacyRolesList()).containsExactly("OLD_OWNER");
-        assertThat(request.getValue().getEmployees(0).getLegacyPermissionsList()).containsExactly("OLD_PAYMENTS_APPROVE");
+                .andExpect(status().isAccepted());
+        var submitted = org.mockito.ArgumentCaptor.forClass(Object.class);
+        verify(changes).submit(any(), any(), any(), submitted.capture(), eq("batch-key"));
+        var request = ua.obs.backoffice.web.mapper.OnboardingMapper.toProto((ua.obs.backoffice.web.request.CompanyMigrationBeginRequest) submitted.getValue());
+        assertThat(request.getIdempotencyKey()).isEmpty();
+        assertThat(request.getRulesVersion()).isEqualTo("pinned-2026-10");
+        assertThat(request.getEmployees(0).getPersonal().getFirstName()).isEqualTo("Іван");
+        assertThat(request.getEmployees(0).getLegacyRolesList()).containsExactly("OLD_OWNER");
+        assertThat(request.getEmployees(0).getLegacyPermissionsList()).containsExactly("OLD_PAYMENTS_APPROVE");
     }
 
     @Test void rejectsActorSpoofingMissingSecretsInBodyAndEmptyMigrationBeforeOwner() throws Exception {
@@ -133,7 +141,7 @@ class OnboardingControllerTest {
         mvc.perform(post("/api/backoffice/v1/company-migrations").with(admin).with(csrf()).header("Idempotency-Key", "key")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"sourceSystem\":\"bank\",\"rulesVersion\":\"pinned\",\"employees\":[]}"))
                 .andExpect(status().isBadRequest());
-        verifyNoInteractions(gateway);
+        verifyNoInteractions(gateway, changes);
     }
 
     static UsernamePasswordAuthenticationToken actor(String role) {

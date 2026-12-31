@@ -1,0 +1,69 @@
+syntax = "proto3";
+package obs.report.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option java_package = "ua.obs.report.api.v1";
+option java_multiple_files = true;
+option java_outer_classname = "ReviewsProtocol";
+
+// Only the allowlisted Backoffice workload may call this service. It authenticates the
+// employee and requests only the queues that employee may read.
+service ReviewReportService {
+  rpc GetReviewReport(ReviewReportRequest) returns (ReviewReport);
+  rpc ExportReviewCsv(ReviewReportRequest) returns (ReviewCsv);
+}
+
+enum ReviewQueue {
+  REVIEW_QUEUE_UNSPECIFIED = 0;
+  // Payments held by anti-fraud, from submission until released or declined.
+  REVIEW_QUEUE_FRAUD = 1;
+  // Possible sanctions matches. A case opened again after a list change counts again.
+  REVIEW_QUEUE_SANCTIONS = 2;
+  // Customer tickets until a manager resolves or rejects them.
+  REVIEW_QUEUE_TICKETS = 3;
+  // Signed applications of shops to accept cards.
+  REVIEW_QUEUE_MERCHANTS = 4;
+}
+
+message ReviewReportRequest {
+  // Must match the x-backoffice-employee-id metadata from Backoffice.
+  string employee_id = 1;
+  // One company, at most 366 days. Without it the whole bank, at most 31 days.
+  optional string client_id = 2;
+  // Inclusive calendar dates of opening, YYYY-MM-DD in Europe/Kyiv.
+  string from = 3;
+  string to = 4;
+  // One to four distinct queues.
+  repeated ReviewQueue queues = 5;
+}
+
+message ReviewReport {
+  optional string client_id = 1;
+  string from = 2;
+  string to = 3;
+  google.protobuf.Timestamp observed_to = 4; // Decisions after this time are not included.
+  repeated ReviewQueueSummary queues = 5; // In the requested order.
+}
+
+// approved + refused + closed_without_decision + open = opened.
+message ReviewQueueSummary {
+  ReviewQueue queue = 1;
+  int64 opened = 2;
+  int64 approved = 3; // Released, cleared, resolved or approved.
+  int64 refused = 4;
+  // The customer withdrew the request or its review expired.
+  int64 closed_without_decision = 5;
+  int64 open = 6;
+  optional google.protobuf.Timestamp oldest_open_at = 7;
+  // From opening to approval or refusal. Absent without decisions.
+  optional int64 median_decision_millis = 8;
+  optional int64 p95_decision_millis = 9;
+  // Tickets only: how many a manager took and how long they had waited.
+  int64 taken = 10;
+  optional int64 median_taken_millis = 11;
+}
+
+message ReviewCsv {
+  bytes content = 1; // UTF-8 with BOM, semicolon delimiter, CRLF.
+}

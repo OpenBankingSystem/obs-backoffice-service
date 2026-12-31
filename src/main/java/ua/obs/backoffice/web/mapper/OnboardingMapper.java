@@ -43,20 +43,19 @@ public final class OnboardingMapper {
         return proto.build();
     }
 
-    public static OnboardingResponse toResponse(Onboarding workflow, boolean activationMaterial) {
+    public static OnboardingResponse toResponse(Onboarding workflow) {
         return new OnboardingResponse(workflow.getOnboardingId(), workflow.getUserId(), workflow.getProfileId(),
                 workflow.getLegalEntityId(), workflow.getState().name(), workflow.getLastCompletedStep().name(),
-                activationMaterial && !workflow.getActivationSecret().isEmpty() ? workflow.getActivationSecret() : null,
                 instant(workflow.hasActivationExpiresAt(), workflow.getActivationExpiresAt()), workflow.getFailureReason(),
                 instant(workflow.hasCreatedAt(), workflow.getCreatedAt()), instant(workflow.hasUpdatedAt(), workflow.getUpdatedAt()),
                 workflow.getRulesVersion(), workflow.getMigrationClassification(), workflow.getPendingOperation(),
                 workflow.getSourceSubjectId(), workflow.getMigrationId());
     }
 
-    public static CompanyMigrationResponse toResponse(CompanyMigration migration, boolean activationMaterial) {
+    public static CompanyMigrationResponse toResponse(CompanyMigration migration) {
         return new CompanyMigrationResponse(migration.getMigrationId(), migration.getLegalEntityId(),
                 migration.getState().name(), migration.getEmployeesList().stream()
-                        .map(employee -> toResponse(employee, activationMaterial)).toList(),
+                        .map(OnboardingMapper::toResponse).toList(),
                 migration.getFailureReason(), migration.getRulesVersion(),
                 instant(migration.hasCreatedAt(), migration.getCreatedAt()), instant(migration.hasUpdatedAt(), migration.getUpdatedAt()));
     }

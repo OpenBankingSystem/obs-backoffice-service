@@ -80,6 +80,20 @@ class BusinessAuthorizationTest {
                     .isInstanceOf(IllegalArgumentException.class);
     }
 
+    @Test void reviewQueuesOpenOneByOneWithTheirOwnReadPermission() {
+        for (var role : Set.of("ADMIN", "SUPER_ADMIN", "SECURITY", "REGULATOR"))
+            assertThat(policy.reviewQueues(actor(role))).containsExactly("FRAUD", "MERCHANTS", "SANCTIONS", "TICKETS");
+        var manager = actor("MANAGER");
+        when(grants.existsByEmployeeIdAndPermissionCode(employee, "tickets.read")).thenReturn(true);
+        assertThat(policy.reviewQueues(manager)).containsExactly("TICKETS");
+        assertThat(policy.canReadReviews(manager)).isTrue();
+        verifyNoInteractions(audit);
+        when(grants.existsByEmployeeIdAndPermissionCode(employee, "tickets.read")).thenReturn(false);
+        assertThat(policy.canReadReviews(manager)).isFalse();
+        verify(audit).record(employee.toString(), null, "BUSINESS_ACCESS", "DENIED", "reports.reviews");
+        assertThat(policy.canReadReviews(null)).isFalse();
+    }
+
     private Authentication actor(String role) {
         var principal = new BackofficePrincipal(employee, "employee@example.test", "Employee", Set.of(role), Instant.now(), "127.0.0.1");
         return UsernamePasswordAuthenticationToken.authenticated(principal, "not-forwarded", java.util.List.of());

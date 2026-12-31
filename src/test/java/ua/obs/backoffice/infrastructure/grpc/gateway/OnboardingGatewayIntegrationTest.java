@@ -79,7 +79,7 @@ class OnboardingGatewayIntegrationTest {
     @Test void verifiedEmployeeScopesKeysAndExactApprovedMembershipSnapshotTravelsOverMtls() {
         var incoming = BeginOnboardingRequest.newBuilder().setIdempotencyKey("forged-key")
                 .setSourceSystem("bank").setSourceSubjectId("private-source-id").setLoginIdentifier("customer-login")
-                .setPersonal(PersonalData.newBuilder().setFirstName("Іван").setLastName("Петренко"))
+                .setPersonal(PersonalData.newBuilder().setFirstName("Іван").setLastName("Петренко").setPhoneNum("+380501234567"))
                 .setMembershipPolicy(MembershipPolicy.newBuilder().addRoles("VIEWER").setPositionDisplayName("Approved position")).build();
         assertThat(gateway.begin(COMPANY, incoming, "create-customer").getOnboardingId()).isEqualTo(WORKFLOW);
         assertThat(endpoint.begin.getLegalEntityId()).isEqualTo(COMPANY);
@@ -95,14 +95,14 @@ class OnboardingGatewayIntegrationTest {
         var details = org.mockito.ArgumentCaptor.forClass(String.class);
         verify(audit, times(6)).record(anyString(), isNull(), eq("ONBOARDING_BEGIN"), anyString(), details.capture());
         assertThat(details.getAllValues()).allSatisfy(value -> assertThat(value)
-                .contains("company:" + COMPANY).doesNotContain("customer-login", "private-source-id", "Іван", "secret-from-owner"));
+                .contains("company:" + COMPANY).doesNotContain("customer-login", "private-source-id", "Іван", "+380501234567", "secret-from-owner"));
     }
 
     @Test void migrationForwardsPinnedRulesAndLegacySnapshotWithoutInventingEffectivePolicy() {
         var incoming = BeginCompanyMigrationRequest.newBuilder().setIdempotencyKey("untrusted-key")
                 .setLegalEntityId(COMPANY).setSourceSystem("legacy-bank").setRulesVersion("approved-2026-10")
                 .addEmployees(MigrationEmployee.newBuilder().setSourceSubjectId("source-001").setLoginIdentifier("user.001")
-                        .setPersonal(PersonalData.newBuilder().setFirstName("Олена")).addLegacyRoles("LEGACY_OWNER")
+                        .setPersonal(PersonalData.newBuilder().setFirstName("Олена").setPhoneNum("+380501234568")).addLegacyRoles("LEGACY_OWNER")
                         .addLegacyPermissions("LEGACY_PAYMENTS_APPROVE")).build();
         gateway.beginMigration(incoming, "migration-key");
         assertThat(endpoint.beginMigration.getRulesVersion()).isEqualTo("approved-2026-10");
@@ -129,6 +129,10 @@ class OnboardingGatewayIntegrationTest {
         problem(400, () -> gateway.beginMigration(BeginCompanyMigrationRequest.newBuilder().setLegalEntityId(COMPANY)
                 .setCompanyDetails(ClientDetails.getDefaultInstance()).addEmployees(employee).build(), "key"));
         problem(400, () -> gateway.beginMigration(BeginCompanyMigrationRequest.newBuilder().setLegalEntityId(COMPANY).build(), "key"));
+        assertThat(endpoint.begin).isNull(); assertThat(endpoint.beginMigration).isNull();
+        // Without a phone the customer could never receive the activation secret.
+        problem(400, () -> gateway.begin(COMPANY, BeginOnboardingRequest.newBuilder().setLoginIdentifier("customer").build(), "key"));
+        problem(400, () -> gateway.beginMigration(BeginCompanyMigrationRequest.newBuilder().setLegalEntityId(COMPANY).addEmployees(employee).build(), "key"));
         assertThat(endpoint.begin).isNull(); assertThat(endpoint.beginMigration).isNull();
         verifyNoInteractions(audit);
     }

@@ -1,5 +1,9 @@
 package ua.obs.backoffice.web;
 
+import org.springframework.http.ResponseEntity;
+import ua.obs.backoffice.web.response.ChangeRequestResponse;
+import ua.obs.backoffice.application.change.ChangeRequests;
+import ua.obs.backoffice.application.change.ChangeKind;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -15,9 +19,11 @@ import ua.obs.backoffice.web.response.MembershipResponse;
 @RequestMapping("/api/backoffice/v1/companies/{clientId}/memberships")
 public class CompanyMembershipController {
     private final MembershipManagementGateway memberships;
+    private final ChangeRequests changes;
 
-    public CompanyMembershipController(MembershipManagementGateway memberships) {
+    public CompanyMembershipController(MembershipManagementGateway memberships, ChangeRequests changes) {
         this.memberships = memberships;
+        this.changes = changes;
     }
 
     @GetMapping
@@ -35,15 +41,18 @@ public class CompanyMembershipController {
 
     @PostMapping
     @PreAuthorize("@businessAuthorization.can(authentication, 'corporate.memberships.manage')")
-    public MembershipResponse grant(@PathVariable String clientId, @RequestHeader("Idempotency-Key") String key,
+    public ResponseEntity<ChangeRequestResponse> grant(@PathVariable String clientId, @RequestHeader("Idempotency-Key") String key,
                                     @RequestBody MembershipGrantRequest request) {
-        return MembershipMapper.toResponse(memberships.grant(clientId, MembershipMapper.toProto(request), key));
+        return ResponseEntity.accepted().body(changes.submit(ChangeKind.MEMBERSHIP_GRANT, clientId, null, request, key));
     }
 
     @PutMapping("/{profileId}")
     @PreAuthorize("@businessAuthorization.can(authentication, 'corporate.memberships.manage')")
-    public MembershipResponse replace(@PathVariable String clientId, @PathVariable String profileId,
+    public ResponseEntity<Object> replace(@PathVariable String clientId, @PathVariable String profileId,
                                       @RequestHeader("Idempotency-Key") String key, @RequestBody MembershipReplacementRequest request) {
-        return MembershipMapper.toResponse(memberships.replace(clientId, profileId, MembershipMapper.toProto(request), key));
+        var replacement = MembershipMapper.toProto(request);
+        if (memberships.onlyWithdrawsAccess(clientId, profileId, replacement))
+            return ResponseEntity.ok(MembershipMapper.toResponse(memberships.replace(clientId, profileId, replacement, key)));
+        return ResponseEntity.accepted().body(changes.submit(ChangeKind.MEMBERSHIP_REPLACE, clientId, profileId, request, key));
     }
 }

@@ -9,6 +9,9 @@ import ua.obs.backoffice.infrastructure.grpc.client.BusinessGrpcClients;
 
 @Service
 public class MembershipManagementGateway {
+    private static final java.util.Set<ua.obs.access.api.v1.MembershipStatus> WITHDRAWN = java.util.Set.of(
+            ua.obs.access.api.v1.MembershipStatus.MEMBERSHIP_STATUS_BLOCKED, ua.obs.access.api.v1.MembershipStatus.MEMBERSHIP_STATUS_REVOKED,
+            ua.obs.access.api.v1.MembershipStatus.MEMBERSHIP_STATUS_DISMISSED);
     private final BusinessGrpcClients clients;
     private final BusinessAudit audit;
 
@@ -34,26 +37,39 @@ public class MembershipManagementGateway {
     }
 
     public AccessMembership grant(String companyId, GrantMembershipRequest body, String key) {
-        companyId = CustomerRequestValidation.identifier(companyId);
-        var builder = body.toBuilder();
-        CustomerRequestValidation.pathValue(builder.getLegalEntityId(), companyId);
-        CustomerRequestValidation.identifier(builder.getUserId());
-        var request = builder.setLegalEntityId(companyId).setIdempotencyKey(BusinessRequestContext.idempotencyKey(key)).build();
-        return audit.execute("CUSTOMER_MEMBERSHIP_GRANT", "company:" + companyId + " customer-user:" + request.getUserId(),
+        var request = request(companyId, body, key);
+        return audit.execute("CUSTOMER_MEMBERSHIP_GRANT", "company:" + request.getLegalEntityId() + " customer-user:" + request.getUserId(),
                 () -> clients.invoke("access", channel -> AccessAdministrationServiceGrpc.newBlockingStub(channel).grantMembership(request)));
     }
 
     public AccessMembership replace(String companyId, String profileId, ReplaceMembershipRequest body, String key) {
-        companyId = CustomerRequestValidation.identifier(companyId);
-        profileId = CustomerRequestValidation.identifier(profileId);
-        var builder = body.toBuilder();
-        CustomerRequestValidation.pathValue(builder.getProfileId(), profileId);
-        var request = builder.setProfileId(profileId).setIdempotencyKey(BusinessRequestContext.idempotencyKey(key)).build();
-        String company = companyId;
-        return audit.execute("CUSTOMER_MEMBERSHIP_REPLACE", "company:" + companyId + " customer-profile:" + profileId, () -> {
+        var request = request(companyId, profileId, body, key);
+        String company = CustomerRequestValidation.identifier(companyId);
+        return audit.execute("CUSTOMER_MEMBERSHIP_REPLACE", "company:" + company + " customer-profile:" + request.getProfileId(), () -> {
             requireCompany(company, request.getProfileId());
             return clients.invoke("access", channel -> AccessAdministrationServiceGrpc.newBlockingStub(channel).replaceMembership(request));
         });
+    }
+
+    /** True when the only change is to block, revoke or dismiss: taking access away never waits for a second employee. */
+    public boolean onlyWithdrawsAccess(String companyId, String profileId, ReplaceMembershipRequest body) {
+        if (!WITHDRAWN.contains(body.getStatus())) return false;
+        var current = get(companyId, profileId);
+        return current.getRevision() == body.getExpectedRevision() && current.getPolicy().equals(body.getPolicy());
+    }
+
+    public static GrantMembershipRequest request(String companyId, GrantMembershipRequest body, String key) {
+        companyId = CustomerRequestValidation.identifier(companyId);
+        CustomerRequestValidation.pathValue(body.getLegalEntityId(), companyId);
+        CustomerRequestValidation.identifier(body.getUserId());
+        return body.toBuilder().setLegalEntityId(companyId).setIdempotencyKey(BusinessRequestContext.idempotencyKey(key)).build();
+    }
+
+    public static ReplaceMembershipRequest request(String companyId, String profileId, ReplaceMembershipRequest body, String key) {
+        CustomerRequestValidation.identifier(companyId);
+        profileId = CustomerRequestValidation.identifier(profileId);
+        CustomerRequestValidation.pathValue(body.getProfileId(), profileId);
+        return body.toBuilder().setProfileId(profileId).setIdempotencyKey(BusinessRequestContext.idempotencyKey(key)).build();
     }
 
     private AccessMembership requireCompany(String companyId, String profileId) {

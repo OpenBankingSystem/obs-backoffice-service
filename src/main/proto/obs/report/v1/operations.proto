@@ -1,0 +1,70 @@
+syntax = "proto3";
+package obs.report.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option java_package = "ua.obs.report.api.v1";
+option java_multiple_files = true;
+option java_outer_classname = "OperationsProtocol";
+
+// Only the allowlisted Backoffice workload may call this service, after
+// authenticating the employee and checking the permission to read payments.
+service OperationReportService {
+  rpc GetOperationReport(OperationReportRequest) returns (OperationReport);
+  rpc ExportOperationCsv(OperationReportRequest) returns (OperationCsv);
+}
+
+enum OperationKind {
+  OPERATION_KIND_UNSPECIFIED = 0;
+  OPERATION_KIND_PAYMENT = 1;
+  OPERATION_KIND_CURRENCY_EXCHANGE = 2;
+  // Opening, top-up, withdrawal, renewal and closing of a deposit.
+  OPERATION_KIND_DEPOSIT = 3;
+}
+
+message OperationReportRequest {
+  // Must match the x-backoffice-employee-id metadata from Backoffice.
+  string employee_id = 1;
+  // One company, at most 366 days. Without it the whole bank, at most 31 days.
+  optional string client_id = 2;
+  // Inclusive calendar dates of operation creation, YYYY-MM-DD in Europe/Kyiv.
+  string from = 3;
+  string to = 4;
+  OperationKind kind = 5; // Required.
+}
+
+// executed + rejected + cancelled + processing + not_submitted = created.
+message OperationReport {
+  optional string client_id = 1;
+  string from = 2;
+  string to = 3;
+  int64 created = 4;
+  int64 executed = 5;
+  int64 rejected = 6;
+  int64 cancelled = 7;
+  int64 processing = 8;
+  int64 not_submitted = 9;
+  repeated OperationStage stages = 10; // Lifecycle order.
+  repeated OperationFailure failures = 11; // Occurred within the period, most frequent first.
+  google.protobuf.Timestamp observed_to = 12; // Results after this time are not included.
+  OperationKind kind = 13;
+}
+
+message OperationStage {
+  string stage = 1; // CREATED, READY, AUTHORIZED, SUBMITTED, ACCEPTED_BY_BANK, EXECUTED.
+  int64 operations = 2;
+  optional int64 median_millis = 3; // Since creation.
+  optional int64 p95_millis = 4;
+}
+
+message OperationFailure {
+  string action = 1;
+  string outcome = 2;
+  string reason_code = 3;
+  int64 events = 4;
+  int64 operations = 5;
+}
+
+message OperationCsv {
+  bytes content = 1; // UTF-8 with BOM, semicolon delimiter, CRLF.
+}

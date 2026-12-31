@@ -21,8 +21,12 @@ compare_contract obs-payment-service src/main/proto obs/payment/v1/payment_backo
 compare_contract obs-anti-fraud-service api/src/main/proto obs/antifraud/v1/risk_control.proto
 compare_contract obs-onboarding-service api/src/main/proto obs/onboarding/v1/onboarding.proto
 compare_contract obs-report-service src/main/proto obs/report/v1/activity.proto
+compare_contract obs-report-service src/main/proto obs/report/v1/operations.proto
+compare_contract obs-report-service src/main/proto obs/report/v1/reviews.proto
 compare_contract obs-compliance-service api/src/main/proto obs/compliance/v1/compliance.proto
 compare_contract obs-template-service api/src/main/proto obs/template/v1/template.proto
 compare_contract obs-acquiring-service api/src/main/proto obs/acquiring/v1/acquiring.proto
 compare_contract obs-ticket-service src/main/proto obs/ticket/v1/ticket_backoffice.proto
+compare_contract obs-signature-matrix-service src/main/proto obs/signature/v1/matrix_administration.proto
+compare_contract obs-notification-service src/main/proto obs/notification/v1/notification.proto
 printf 'Backoffice protobuf contracts match their owners.\n'

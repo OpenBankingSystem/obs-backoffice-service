@@ -19,6 +19,8 @@ public class BusinessGrpcClients {
     private static final int MAX_INBOUND_MESSAGE_SIZE = 11 * 1024 * 1024; // A 10 MiB ticket attachment with its fields.
     // Report exports may read multiple pages from the audit warehouse.
     private static final long REPORT_TIMEOUT_MILLIS = 15_000;
+    // Onboarding waits up to 15 s for the bank's messaging adapter.
+    private static final long DELIVERY_TIMEOUT_MILLIS = 16_000;
     private static final long FILE_TIMEOUT_MILLIS = 10_000;
     private final Map<String, ManagedChannel> transports = new HashMap<>();
     private final BusinessServicesProperties properties;
@@ -56,6 +58,7 @@ public class BusinessGrpcClients {
 
     private long timeout(String service, String method) {
         if ("report".equals(service)) return REPORT_TIMEOUT_MILLIS;
+        if ("DeliverActivation".equals(method)) return DELIVERY_TIMEOUT_MILLIS;
         return "ticket".equals(service) && method.endsWith("Attachment") ? FILE_TIMEOUT_MILLIS : properties.timeout().toMillis();
     }
 }

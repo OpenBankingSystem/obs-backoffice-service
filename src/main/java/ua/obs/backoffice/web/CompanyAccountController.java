@@ -1,5 +1,9 @@
 package ua.obs.backoffice.web;
 
+import org.springframework.http.HttpStatus;
+import ua.obs.backoffice.web.response.ChangeRequestResponse;
+import ua.obs.backoffice.application.change.ChangeRequests;
+import ua.obs.backoffice.application.change.ChangeKind;
 import jakarta.validation.Valid;
 
 import java.util.UUID;
@@ -19,10 +23,12 @@ import ua.obs.backoffice.web.response.UserAccountPolicyResponse;
 public class CompanyAccountController {
     private final AccountManagement accounts;
     private final BusinessAudit audit;
+    private final ChangeRequests changes;
 
-    public CompanyAccountController(AccountManagement accounts, BusinessAudit audit) {
+    public CompanyAccountController(AccountManagement accounts, BusinessAudit audit, ChangeRequests changes) {
         this.accounts = accounts;
         this.audit = audit;
+        this.changes = changes;
     }
 
     @GetMapping("/accounts")
@@ -48,10 +54,9 @@ public class CompanyAccountController {
 
     @PutMapping("/account-policy")
     @PreAuthorize("@businessAuthorization.can(authentication, 'account.limits.manage')")
-    public AccountPolicyResponse replace(@PathVariable UUID clientId, @RequestHeader("Idempotency-Key") String key,
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public ChangeRequestResponse replace(@PathVariable UUID clientId, @RequestHeader("Idempotency-Key") String key,
                                          @Valid @RequestBody AccountPolicyReplacementRequest request) {
-        var definition = AccountMapper.toProto(request.definition());
-        return AccountMapper.toResponse(audit.execute("COMPANY_ACCOUNT_POLICY_REPLACE", "account:" + clientId,
-                () -> accounts.replace(clientId, request.expectedRevision(), key, definition)));
+        return changes.submit(ChangeKind.ACCOUNT_POLICY_REPLACE, clientId.toString(), null, request, key);
     }
 }

@@ -39,13 +39,17 @@ public class AccountManagement {
     }
 
     public ClientAccountPolicy replace(UUID clientId, long revision, String key, PolicyDefinition definition) {
+        var request = request(clientId, revision, key, definition);
+        // Payment caps only: account access exceptions are memberships in the access service.
+        return clients.invoke("account", channel -> BackofficeAccountServiceGrpc.newBlockingStub(channel).replacePolicy(request));
+    }
+
+    public static BankReplacePolicyRequest request(UUID clientId, long revision, String key, PolicyDefinition definition) {
         CorporateManagement.requireClientId(clientId);
         if (revision < 0) throw new BackofficeProblem(400, "INVALID_REVISION");
         if (definition == null) throw new BackofficeProblem(400, "INVALID_REQUEST");
-        var request = BankReplacePolicyRequest.newBuilder().setClientId(clientId.toString()).setExpectedRevision(revision)
+        return BankReplacePolicyRequest.newBuilder().setClientId(clientId.toString()).setExpectedRevision(revision)
                 .setIdempotencyKey(CorporateManagement.scopedKey(key)).setEmployeeId(BusinessRequestContext.employeeId().toString())
                 .setDefinition(definition).build();
-        // Payment caps only: account access exceptions are memberships in the access service.
-        return clients.invoke("account", channel -> BackofficeAccountServiceGrpc.newBlockingStub(channel).replacePolicy(request));
     }
 }

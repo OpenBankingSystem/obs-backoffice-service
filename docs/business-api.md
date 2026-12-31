@@ -13,6 +13,8 @@
 | Рахунки й платіжні ліміти | `account.limits.read` | `account.limits.manage` |
 | [Звіти про активність](#звіти-про-активність) | `reports.activity.read` та дозвіл на компанію або користувача для менеджера | Лише читання й експорт |
 | Платежі та історія | `payments.read` | Операцій змін немає |
+| [Проходження операцій](#проходження-операцій) | `payments.read` | Лише читання й експорт |
+| [Робота банку](#робота-банку) | `fraud.read`, `compliance.read`, `tickets.read` або `acquiring.read` | Лише читання й експорт |
 | Картки та команди | `cards.read` | `cards.manage` |
 | Зарплатні проєкти та платіжні завдання | `payroll.read` | `payroll.manage` |
 | Onboarding та міграції компаній | `onboarding.read` | `onboarding.manage` |
@@ -69,6 +71,43 @@ Account-policy містить лише `limits`; права рахунків н�
 Статус допускає лише `IDENTITY_STATUS_ACTIVE` ↔ `IDENTITY_STATUS_BLOCKED`. PENDING не можна активувати через цей endpoint, CLOSED не відкривається повторно. Кожна зміна статусу збільшує securityVersion, відкликає клієнтські сесії й refresh secrets; старий pending MFA після block → unblock не завершує вхід. Employee actor береться з перевіреного контексту; підміна body/path/actor відхиляється.
 
 Контракти: [user_profile.proto](../src/main/proto/obs/userprofile/v1/user_profile.proto), [auth.proto](../src/main/proto/obs/auth/v1/auth.proto).
+
+## Погодження другим працівником
+
+Жоден працівник сам не може надати комусь контроль над компанією. Ці запити відповідають `202` і лише створюють запит на зміну; власник даних дізнається про неї після рішення **іншого** працівника:
+
+| Запит | Вид зміни | Хто погоджує |
+| --- | --- | --- |
+| `POST /companies/{clientId}/memberships` | `MEMBERSHIP_GRANT` | `corporate.memberships.manage` |
+| `PUT /companies/{clientId}/memberships/{profileId}` | `MEMBERSHIP_REPLACE` | `corporate.memberships.manage` |
+| `POST`, `PUT /companies/{clientId}/roles…` | `ROLE_CREATE`, `ROLE_REPLACE` | `corporate.roles.manage` |
+| `PUT /companies/{clientId}/account-policy` | `ACCOUNT_POLICY_REPLACE` | `account.limits.manage` |
+| `POST /companies/{clientId}/signature-matrix/reset` | `SIGNATURE_MATRIX_RESET` | `corporate.memberships.manage` |
+| `POST /companies/{clientId}/onboarding`, `POST /company-migrations` | `ONBOARDING_BEGIN`, `COMPANY_MIGRATION_BEGIN` | `onboarding.manage` |
+
+**Виняток — забрати доступ можна одразу.** `PUT` членства, який лише змінює status на `BLOCKED`, `REVOKED` або `DISMISSED` за незмінної `policy` і поточної revision, виконується без погодження й відповідає `200`. Повернення доступу потребує погодження.
+
+| Метод і шлях | Призначення |
+| --- | --- |
+| `GET /change-requests` | `open` (типово `true`), `page`, `size` 1–100. Без вмісту зміни |
+| `GET /change-requests/{id}` | Повна зміна в `payload` — лише тим, хто може її погодити |
+| `POST /change-requests/{id}/approve` | Погодити й виконати |
+| `POST /change-requests/{id}/reject` | Відхилити; автор так відкликає власний запит |
+
+- Стани: `PENDING`, `EXECUTING`, `EXECUTED`, `FAILED`, `REJECTED`, `EXPIRED`. Запит діє 7 діб.
+- `EXECUTING` після `503`/`504` означає, що результат не підтверджено. Той самий працівник повторює `approve`: ключ ідемпотентності не змінюється, тому дія не подвоїться.
+- `payload` може містити персональні дані. Він стирається після рішення або завершення строку; дайджест залишається для перевірки повторів.
+- Коди: `SECOND_EMPLOYEE_REQUIRED` (403), `CHANGE_ALREADY_DECIDED`, `CHANGE_EXPIRED`, `CHANGE_IN_PROGRESS`, `IDEMPOTENCY_CONFLICT` (409), `PHONE_REQUIRED` (400).
+- Аудит: `CHANGE_REQUESTED`, `CHANGE_APPROVED`, `CHANGE_EXECUTED`, `CHANGE_REJECTED` з ідентифікатором зміни та автором.
+- Після виконання чинні `OWNER` компанії отримують сповіщення через Notification. Потрібні `BACKOFFICE_NOTIFICATION_ENDPOINT` і workload Backoffice серед producers з realm `CLIENT`. Невдале сповіщення не скасовує зміну, але лишає в аудиті `OWNER_NOTICE` / `FAILED`.
+
+У банку мають працювати щонайменше два працівники з відповідним правом.
+
+### Скидання матриці підписів
+
+Чинну матрицю змінюють лише підписи її поточних підписантів. Якщо підписант більше не може підписати (звільнився, помер, втратив доступ), компанія сама її не змінить. Тоді банк перевіряє повноваження заявника за документами і скидає матрицю: `POST …/signature-matrix/reset` з `expectedRevision` (з `GET …/signature-matrix`) і `reason` для другого працівника.
+
+Скидання не призначає нових підписантів. До нового налаштування компанія не може почати підписання жодного документа, а нову матрицю зберігає один користувач із правами на неї, тож спершу перевірте, хто має ці права. Незавершена зміна матриці відкликається. Уже відкриті запити на підпис зберігають попередніх підписантів.
 
 ## Корпоративні права користувача
 
@@ -177,12 +216,13 @@ PUT проєкту/працівника також має `{expectedRevision,det
 | Метод і шлях | Дані |
 | --- | --- |
 | `POST /companies/{clientId}/onboarding` | loginIdentifier/sourceSystem/sourceSubjectId/personal/settings та policy або pinned rulesVersion/legacy snapshot; key |
+| `POST /onboarding/{id}/activation-delivery` | Надіслати ключ активації клієнту; `Idempotency-Key`. Відповідь `{maskedPhone}` |
 | `GET /onboarding/{id}` | Стан, виконаний крок, pending operation, стабільна failure reason; без activation secret |
 | `POST /onboarding/{id}/resume` | Відновлення наявного workflow з його початковим snapshot; тіло/key не потрібні |
 | `POST /company-migrations` | sourceSystem/rulesVersion/employees та рівно один legalEntityId або companyDetails; key |
 | `GET /company-migrations/{id}` | Стан і workflow працівників без activation secrets |
 
-Onboarding володіє durable saga, receipts, approved snapshot та викликами учасників. Resume продовжує попередній workflow. Begin/resume можуть повернути одноразовий activationSecret лише адміністратору; доставляйте його затвердженим захищеним каналом і не зберігайте в URL/логах. Read grants не розкривають activation material. Глобальний workload доступ не є портфелем конкретного працівника. [onboarding.proto](../src/main/proto/obs/onboarding/v1/onboarding.proto).
+Onboarding володіє durable saga, receipts, approved snapshot та викликами учасників. Resume продовжує попередній workflow. **Ключ активації не показується жодному працівнику.** Onboarding надсилає його на `personal.phoneNum` із погодженої заявки, тому телефон обов’язковий. Новий `Idempotency-Key` надсилає повідомлення повторно. Глобальний workload доступ не є портфелем конкретного працівника. [onboarding.proto](../src/main/proto/obs/onboarding/v1/onboarding.proto).
 
 ## Звіти про активність
 
@@ -210,6 +250,29 @@ Onboarding володіє durable saga, receipts, approved snapshot та вик�
 У JSON лічильники `events`, `activeUsers`, `logins`, `profileAccesses` та `counts[].events` передаються числами. `counts` групує події за дією та результатом. `firstOccurredAt`, `lastOccurredAt` і `rows[].occurredAt` містять час у UTC. Поля IP та пристрою у `rows` з’являються лише за наявності відповідних даних у подіях. Входи до системи відбуваються до вибору компанії. Для активності в компанії дивіться на видачі доступу до профілю (`profileAccesses`).
 
 Для CSV вилучіть `size` і `pageToken`. Файл має кодування UTF-8 з BOM і роздільник «крапка з комою». Якщо у вибірці понад 5000 подій, сервер повертає `413 REPORT_TOO_LARGE`. Скоротіть період або додайте фільтр користувача. За зміни кількості подій під час експорту можливий `409 UPSTREAM_CONFLICT`, тоді завантажте звіт ще раз.
+
+## Проходження операцій
+
+`POST /reports/operations` повертає підсумки за операціями одного виду, створеними в періоді, `POST /reports/operations.csv` — ті самі дані файлом. Потрібне право `payments.read`; воно діє на весь банк, бо звіт не містить сум, реквізитів та ідентифікаторів операцій. Перегляд та експорт фіксуються як `OPERATION_REPORT_READ` і `OPERATION_REPORT_EXPORT`.
+
+```json
+{ "kind": "PAYMENT", "clientId": "019d0100-0000-7000-8000-000000000001", "from": "2026-03-01", "to": "2026-03-31" }
+```
+
+`kind` обов’язковий: `PAYMENT`, `CURRENCY_EXCHANGE` або `DEPOSIT`. `clientId` необов’язковий. Без нього період до 31 дня, з ним до 366. `executed`, `rejected`, `cancelled`, `processing` і `notSubmitted` у сумі дають `created`. `stages[].medianMillis` та `p95Millis` — час від створення, відсутні для етапу без операцій. `failures` рахує події в періоді разом із тимчасовими збоями, тому не дорівнює `rejected`. Результати після `observedTo` не враховані.
+
+## Робота банку
+
+`POST /reports/reviews` і `POST /reports/reviews.csv` приймають `clientId` (необов’язковий), `from`, `to` з тими самими межами, що й проходження операцій. Відповідь містить лише черги, до розділів яких працівник має право читання:
+
+| Черга | Право |
+| --- | --- |
+| `FRAUD` | `fraud.read` |
+| `SANCTIONS` | `compliance.read` |
+| `TICKETS` | `tickets.read` |
+| `MERCHANTS` | `acquiring.read` |
+
+Без жодного з них — 403. `approved`, `refused`, `closedWithoutDecision` і `open` у сумі дають `opened`. Час у мілісекундах, відсутній без рішень. Перегляд та експорт фіксуються як `REVIEW_REPORT_READ` і `REVIEW_REPORT_EXPORT`.
 
 ## Центральний аудит
 
@@ -247,6 +310,7 @@ Backoffice використовує `BACKOFFICE_SERVICE_TLS_CERTIFICATE`, `BACKO
 | `BACKOFFICE_REPORT_ENDPOINT` | `obs-report-service:9090` | `REPORT_BACKOFFICE_READERS` |
 | `BACKOFFICE_AUDIT_ENDPOINT` | `obs-audit-service:9090` | `AUDIT_BACKOFFICE_READERS` |
 | `BACKOFFICE_ONBOARDING_ENDPOINT` | `obs-onboarding-service:9097` | `ONBOARDING_ADMINISTRATORS` |
+| `BACKOFFICE_SIGNATURE_MATRIX_ENDPOINT` | `obs-signature-matrix-service:9090` | `SIGNATURE_ADMINISTRATORS` |
 | `BACKOFFICE_CARDS_URL` | `https://obs-card-management-service:8080` | `CARDS_READERS`, `CARDS_WRITERS` |
 | `BACKOFFICE_PAYROLL_URL` | `https://obs-payroll-service:8080` | `PAYROLL_READERS`, `PAYROLL_WRITERS` |
 

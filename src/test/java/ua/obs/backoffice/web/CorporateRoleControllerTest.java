@@ -22,7 +22,12 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import ua.obs.access.api.v1.*;
+import ua.obs.backoffice.application.change.ChangeKind;
+import ua.obs.backoffice.application.change.ChangeRequests;
 import ua.obs.backoffice.application.service.AuditTrail;
+import ua.obs.backoffice.web.mapper.CorporateRoleMapper;
+import ua.obs.backoffice.web.request.CorporateRoleCreateRequest;
+import ua.obs.backoffice.web.request.CorporateRoleReplacementRequest;
 import ua.obs.backoffice.domain.repository.EmployeePermissionRepository;
 import ua.obs.backoffice.infrastructure.grpc.gateway.CorporateRoleManagementGateway;
 
@@ -34,6 +39,7 @@ class CorporateRoleControllerTest {
     static final String ROLES = API + "/companies/" + COMPANY + "/roles";
     @Autowired MockMvc mvc;
     @MockitoBean CorporateRoleManagementGateway gateway;
+    @MockitoBean ChangeRequests changes;
     @MockitoBean AuditTrail trail;
     @MockitoBean EmployeePermissionRepository grants;
     @MockitoBean ua.obs.backoffice.audit.AuditTrail centralAudit;
@@ -83,24 +89,28 @@ class CorporateRoleControllerTest {
     }
 
     @Test void administratorsCreateAndFullyReplacePermissionsWithoutPassingServerControlledFields() throws Exception {
-        var creation = ArgumentCaptor.forClass(RegisterRoleRequest.class);
-        var replacement = ArgumentCaptor.forClass(ReplaceRoleRequest.class);
+        var submittedCreation = ArgumentCaptor.forClass(Object.class);
+        var submittedReplacement = ArgumentCaptor.forClass(Object.class);
         for (String role : List.of("ADMIN", "SUPER_ADMIN")) {
             mvc.perform(write(post(ROLES), role, "{\"name\":\"TREASURER\",\"permissions\":[{\"featureCode\":\"PAYMENTS_CREATE\",\"action\":\"CREATE\"}]}"))
-                    .andExpect(status().isCreated());
+                    .andExpect(status().isAccepted());
             mvc.perform(write(put(ROLES + "/TREASURER"), role, "{\"expectedRevision\":\"9007199254740993\",\"permissions\":[]}"))
-                    .andExpect(status().isOk());
+                    .andExpect(status().isAccepted());
         }
-        verify(gateway, times(2)).create(eq(COMPANY), creation.capture(), eq("role-key"));
-        verify(gateway, times(2)).replace(eq(COMPANY), eq("TREASURER"), replacement.capture(), eq("role-key"));
-        assertThat(creation.getValue().getName()).isEqualTo("TREASURER");
-        assertThat(creation.getValue().getLegalEntityId()).isEmpty();
-        assertThat(creation.getValue().getIdempotencyKey()).isEmpty();
-        assertThat(creation.getValue().getPermissions(0).getFeatureCode()).isEqualTo("PAYMENTS_CREATE");
-        assertThat(replacement.getValue().getName()).isEmpty();
-        assertThat(replacement.getValue().getLegalEntityId()).isEmpty();
-        assertThat(replacement.getValue().getExpectedRevision()).isEqualTo(9007199254740993L);
-        assertThat(replacement.getValue().getPermissionsList()).isEmpty();
+        verify(changes, times(2)).submit(eq(ChangeKind.ROLE_CREATE), eq(COMPANY), eq("TREASURER"), submittedCreation.capture(), eq("role-key"));
+        verify(changes, times(2)).submit(eq(ChangeKind.ROLE_REPLACE), eq(COMPANY), eq("TREASURER"), submittedReplacement.capture(), eq("role-key"));
+        verify(gateway, never()).create(anyString(), any(), anyString());
+        verify(gateway, never()).replace(anyString(), anyString(), any(), anyString());
+        var creation = CorporateRoleMapper.toProto((CorporateRoleCreateRequest) submittedCreation.getValue());
+        var replacement = CorporateRoleMapper.toProto((CorporateRoleReplacementRequest) submittedReplacement.getValue());
+        assertThat(creation.getName()).isEqualTo("TREASURER");
+        assertThat(creation.getLegalEntityId()).isEmpty();
+        assertThat(creation.getIdempotencyKey()).isEmpty();
+        assertThat(creation.getPermissions(0).getFeatureCode()).isEqualTo("PAYMENTS_CREATE");
+        assertThat(replacement.getName()).isEmpty();
+        assertThat(replacement.getLegalEntityId()).isEmpty();
+        assertThat(replacement.getExpectedRevision()).isEqualTo(9007199254740993L);
+        assertThat(replacement.getPermissionsList()).isEmpty();
     }
 
     @Test void refusesUnknownAndServerControlledFieldsMissingRevisionAndMalformedPermissionPairs() throws Exception {
@@ -122,7 +132,7 @@ class CorporateRoleControllerTest {
         mvc.perform(post(ROLES).with(authentication(PaymentBackofficeControllerTest.actor("ADMIN"))).with(csrf())
                 .contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"TREASURER\",\"permissions\":[]}"))
                 .andExpect(status().isBadRequest());
-        verifyNoInteractions(gateway);
+        verifyNoInteractions(gateway, changes);
     }
 
     private static MockHttpServletRequestBuilder write(MockHttpServletRequestBuilder request, String role, String body) {
